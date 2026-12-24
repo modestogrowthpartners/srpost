@@ -5,6 +5,7 @@
 import { db, getSetting, must, one, SUPABASE_URL } from "./core.ts";
 import * as ig from "./instagram.ts";
 import * as up from "./uploadpost.ts";
+import { snapshotReports } from "./report.ts";
 import { AccountRow, adapterFor, classifyError, CreativeRow, DeferError, Failure, PublishJob, ReconnectError, refineFailure } from "./publishers.ts";
 
 type Summary = Record<string, number | string | string[]>;
@@ -300,6 +301,11 @@ export async function runWorker(): Promise<Summary> {
     await startJobs(sum);
     await finishJobs(sum);
     await syncMetrics(sum);
+    // Relatorio semanal: uma vez por hora confere se falta guardar a ultima semana completa de algum cliente.
+    if (new Date().getUTCMinutes() === 7) {
+      try { const n = await snapshotReports(20); if (n) sum.reports = n; }
+      catch (e) { (sum.errors as string[]).push(`relatorio: ${e instanceof Error ? e.message : e}`); }
+    }
     await db.from("settings").upsert({ key: "worker_last_run", value: JSON.stringify({ at: new Date().toISOString(), ...sum }) });
   } finally {
     await db.from("settings").delete().eq("key", "worker_lock");

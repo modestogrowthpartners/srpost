@@ -6,6 +6,7 @@ import { tiktokDisconnect, tiktokStart } from "./connect.ts";
 import { creativeOptions, normalizeOptions, optionColumns } from "./options.ts";
 import { audioColumns } from "./core.ts";
 import { audioSearch } from "./audio.ts";
+import { reportFor } from "./report.ts";
 
 const CREATIVE_FIELDS = "id, kind, format, media_url, thumb_url, media, title, caption, hashtags, link_url, platforms, location_id, location_name, audio_name, audio_id, audio_title, audio_artist, auto_music, opt_story, opt_caption, opt_location, suggested_at, created_at, revision_of";
 const POST_FIELDS = `id, platform, status, scheduled_for, published_at, permalink, last_error, is_example,
@@ -318,6 +319,7 @@ export async function portalRoutes(req: Request, path: string): Promise<Response
   if (m === "GET" && path === "/bootstrap") return bootstrap(client);
   if (m === "GET" && path === "/library") return library(client);
   if (m === "GET" && path === "/progress") return progress(client);
+  if (m === "GET" && path === "/report") return json(await reportFor(client.id, new URL(req.url).searchParams));
   if (m === "POST" && path === "/options") return saveOptions(client, req);
   if (m === "GET" && path === "/audio") { const q = new URL(req.url).searchParams; return json(await audioSearch(client.id, q.get("q"), q.get("type"))); }
   if (m === "POST" && path === "/decide") return decide(client, req);

@@ -5,6 +5,7 @@ import {
 } from "./core.ts";
 import { IgError, parsePlaceRef, publishingLimit, resolvePlace, searchPlaces } from "./instagram.ts";
 import { audioSearch } from "./audio.ts";
+import { reportFor } from "./report.ts";
 import { uploadPostConfigured } from "./uploadpost.ts";
 import { composeCaption, creativeOptions, normalizeOptions, optionColumns } from "./options.ts";
 import { friendlyError, pacing } from "./portal.ts";
@@ -368,6 +369,7 @@ export async function adminRoutes(req: Request, path: string): Promise<Response>
     if (m === "GET" && seg[2] === "publishing") return publishingUsage(seg[1]);
     if (m === "POST" && seg[2] === "links") return createLink(seg[1], req);
     if (m === "GET" && seg[2] === "places") return searchLocations(seg[1], str(new URL(req.url).searchParams.get("q"), 80));
+    if (m === "GET" && seg[2] === "report") return json(await reportFor(seg[1], new URL(req.url).searchParams));
     if (m === "GET" && seg[2] === "place") return resolveLocation(seg[1], str(new URL(req.url).searchParams.get("ref"), 300));
     if (m === "GET" && seg[2] === "audio") { const q = new URL(req.url).searchParams; return json(await audioSearch(seg[1], q.get("q"), q.get("type"))); }
   }

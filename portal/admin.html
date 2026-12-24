@@ -328,6 +328,8 @@ code, .mono { font-family: var(--body); font-size: 0.8rem; padding: 6px 10px; bo
     var accts = c.accounts || (c.instagram ? [Object.assign({ platform: "instagram" }, c.instagram)] : []);
     var agentNets = (c.agent && c.agent.platforms) || ["instagram"];
     var headPills = el("span", { class: "side" }); accountPills(accts).forEach(function (x) { headPills.appendChild(x); });
+    headPills.style.cssText = "display:flex;flex-wrap:wrap;align-items:center;gap:6px";
+    headPills.appendChild(el("a", { class: "btn ghost sm", href: "relatorio.html?time=1&cliente=" + id, text: "Relatório" }));
     app.appendChild(el("div", { class: "head" }, el("h1", { text: c.name }), headPills));
 
     // link de acesso
