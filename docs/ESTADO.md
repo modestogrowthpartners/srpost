@@ -12,10 +12,10 @@ Desde 24/12 uma sessão só cuida de tudo (não há mais a divisão entre gestor
 | Função `agents` (central, banco de pautas, chaves, motor `/tick`) | v2, commit `6b5f87d` | `/health` 200; uma execução de demonstração percorreu plano, roteiro, legenda, arte e fila |
 | Função `chat` (diagnóstico, somente leitura) | v2, commit `6b5f87d` | `/health` 200 |
 | Função `render` (arte por template e story 9:16) | v2 | Idêntica ao repositório |
-| Função `inbox` (caixa de entrada) | v2 | Idêntica à `main` de 15/11. A correção das contas simuladas está no PR seguinte |
+| Função `inbox` (caixa de entrada) | v3, commit `f905d79` | `/health` 200; a rodada seguinte leu só a conta real (`utmbuilder.com.br`) e não gravou erro. Contas simuladas ficam de fora |
 | Migrações | 0001 a 0011 e 0100 | Aplicadas (0010 música, 0011 relatórios) |
 | Agendadores | `srpost-worker` e `srpost-agents` (1 min), `srpost-inbox` (2 min) | Sem falha depois da publicação |
-| Portal no GitHub Pages | `main` em `60afdbf` (PR #5) | `admin.html`, `agentes.html`, `index.html`, `relatorio.html`, `lote.js` e `config.js` respondem 200 com o conteúdo novo |
+| Portal no GitHub Pages | `main` em `f0c459d` (PRs #5 e #6) | `admin.html`, `agentes.html`, `index.html`, `relatorio.html`, `lote.js` e `config.js` respondem 200 com o conteúdo novo |
 
 ### Como publicar as funções
 
@@ -27,7 +27,7 @@ import "https://raw.githubusercontent.com/modestogrowthpartners/srpost/<commit>/
 
 O Supabase empacota o código e as dependências na hora da publicação, então a função não depende do GitHub para rodar. Para publicar outra versão: enviar o commit para o GitHub, trocar o hash nessa linha, publicar e conferir `/health`. O commit publicado aparece no próprio arquivo da função (Supabase > Edge Functions > código). Quem preferir a CLI pode usar `supabase functions deploy <nome> --no-verify-jwt` a partir do repositório: o resultado é o mesmo. O `build.sh` continua servindo para gerar o pacote de arquivo único, se for preciso.
 
-`render` e `inbox` continuam publicadas com o código-fonte.
+A `inbox` é publicada do mesmo jeito. A `render` continua publicada com o código-fonte.
 
 ## Entregue em 24/12 (PR #5, no ar)
 
