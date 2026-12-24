@@ -1,9 +1,10 @@
 // Rotas do painel do time (x-admin-key) e de ingestao por API (x-api-key).
 import {
-  authKey, BUCKET, createCreatives, db, FUNCTIONS_BASE, getSetting, HttpError, igConfigured, isUuid, json, must, one,
+  audioColumns, authKey, BUCKET, createCreatives, db, FUNCTIONS_BASE, getSetting, HttpError, igConfigured, isUuid, json, must, one,
   PLATFORMS, portalUrl, randomToken, readJson, sha256Hex, signedUpload, str,
 } from "./core.ts";
-import { IgError, publishingLimit, searchPlaces } from "./instagram.ts";
+import { IgError, parsePlaceRef, publishingLimit, resolvePlace, searchPlaces } from "./instagram.ts";
+import { audioSearch } from "./audio.ts";
 import { uploadPostConfigured } from "./uploadpost.ts";
 import { composeCaption, creativeOptions, normalizeOptions, optionColumns } from "./options.ts";
 import { friendlyError, pacing } from "./portal.ts";
@@ -83,7 +84,7 @@ async function clientDetail(id: string) {
       social_accounts ( platform, provider, provider_ref, username, name, status, followers_count, account_type, token_expires_at, connected_at, last_error, page_name, simulated, cooldown_until, spam_strikes )`).eq("id", id).maybeSingle(),
     db.from("portal_links").select("id, label, created_at, expires_at, revoked_at, last_used_at").eq("client_id", id).order("created_at", { ascending: false }),
     db.from("creatives").select(`id, kind, format, media_url, thumb_url, media, title, caption, hashtags, link_url, platforms, location_id, location_name,
-      audio_name, auto_music, opt_story, opt_caption, opt_location, ai_generated, suggested_at, status, decision_comment, decided_at, revision_of, source, external_ref, created_at,
+      audio_name, audio_id, audio_title, audio_artist, audio_volume, video_volume, auto_music, opt_story, opt_caption, opt_location, ai_generated, suggested_at, status, decision_comment, decided_at, revision_of, source, external_ref, created_at,
       posts!posts_creative_id_fkey ( ${postFields} )`)
       .eq("client_id", id).is("story_of", null).order("created_at", { ascending: false }).limit(400),
     db.from("creatives").select(`story_of, posts!posts_creative_id_fkey ( ${postFields} )`).eq("client_id", id).not("story_of", "is", null).limit(400),
@@ -241,10 +242,40 @@ async function searchLocations(clientId: string, q: string) {
   throw new HttpError(502, "search_unavailable", `A Meta não liberou a busca de locais para este app: ${last} Informe o ID da Página do local manualmente.`);
 }
 
+// Tokens que podem consultar a Graph por este cliente: o da conta do Instagram dele e, depois, o do app.
+async function graphTokens(clientId: string): Promise<string[]> {
+  const out: string[] = [];
+  const { data: acc } = await db.from("social_accounts").select("id, simulated").eq("client_id", clientId).eq("platform", "instagram").eq("status", "connected").maybeSingle();
+  if (acc && !acc.simulated) {
+    const { data: token } = await db.rpc("ig_token_read", { p_account_id: acc.id });
+    if (token) out.push(token as string);
+  }
+  const appId = Deno.env.get("IG_APP_ID"), secret = Deno.env.get("IG_APP_SECRET");
+  if (appId && secret) out.push(`${appId}|${secret}`);
+  return out;
+}
+
+// Local a partir do ID ou do link da Pagina do Facebook. Com o numero em maos, o local vale mesmo sem conferencia:
+// a Meta valida na publicacao. Link so com o nome da Pagina depende de um recurso que o app ainda nao tem.
+async function resolveLocation(clientId: string, refText: string) {
+  const ref = parsePlaceRef(refText);
+  if (!ref) throw new HttpError(400, "bad_location", "Cole o link da Página do local no Facebook ou o ID numérico dela.");
+  try {
+    const place = await resolvePlace(ref, await graphTokens(clientId));
+    return json({
+      place,
+      note: place.verified ? null : "A Meta ainda não deixa este app conferir Páginas públicas. O ID foi aceito como está e o Instagram valida na hora de publicar.",
+    });
+  } catch (e) {
+    const why = e instanceof IgError ? ` (${e.message.slice(0, 160)})` : "";
+    throw new HttpError(422, "location_needs_id", `Este link só traz o nome da Página e a Meta ainda não deixa este app consultar Páginas públicas pelo nome${why}. Use o ID numérico: na Página do local, abra Sobre > Transparência da Página e copie o ID da Página.`);
+  }
+}
+
 async function updateCreative(id: string, req: Request) {
   const b = await readJson(req);
   const { data: cur } = await db.from("creatives")
-    .select("id, status, kind, format, platforms, caption, hashtags, link_url, location_id, location_name, auto_music, opt_story, opt_caption, opt_location")
+    .select("id, status, kind, format, platforms, caption, hashtags, link_url, location_id, location_name, auto_music, opt_story, opt_caption, opt_location, audio_id, audio_title, audio_artist")
     .eq("id", id).is("story_of", null).maybeSingle();
   if (!cur) throw new HttpError(404, "not_found", "Criativo não encontrado.");
   if (cur.status !== "pending") throw new HttpError(409, "not_pending", "Só é possível editar criativos que ainda estão na fila.");
@@ -258,10 +289,19 @@ async function updateCreative(id: string, req: Request) {
     patch.link_url = link || null;
   }
   if ("location_id" in b) {
-    const loc = str(b.location_id, 40);
-    if (loc && !/^\d+$/.test(loc)) throw new HttpError(400, "bad_location", "location_id deve ser o ID numérico da Página do local.");
+    const raw = str(b.location_id, 300);
+    const loc = raw ? (parsePlaceRef(raw)?.id ?? "") : "";
+    if (raw && !loc) throw new HttpError(400, "bad_location", "Informe o ID numérico da Página do local ou um link do Facebook que traga esse número.");
     patch.location_id = loc || null;
     patch.location_name = loc ? (str(b.location_name, 120) || null) : null;
+  }
+  // Musica do Reel: { id, title, artist } vindo da busca, ou null para tirar. Escolher uma faixa ja liga a opcao.
+  let wanted = b.options && typeof b.options === "object" ? b.options as Record<string, unknown> : null;
+  if ("audio" in b) {
+    const audio = audioColumns(b.audio, cur.format === "reel" && cur.kind === "video");
+    Object.assign(patch, audio);
+    if (audio.audio_id) wanted = { music: true, ...(wanted ?? {}) };
+    else patch.auto_music = false;
   }
   if ("suggested_at" in b) {
     const d = b.suggested_at ? new Date(String(b.suggested_at)) : null;
@@ -270,7 +310,7 @@ async function updateCreative(id: string, req: Request) {
   }
   const next = { ...cur, ...patch };
   if (composeCaption(next as any).length > 2200) throw new HttpError(400, "caption_too_long", "Legenda + link + hashtags passam de 2.200 caracteres.");
-  if (b.options && typeof b.options === "object") Object.assign(patch, optionColumns(normalizeOptions(next as any, b.options)));
+  if (wanted) Object.assign(patch, optionColumns(normalizeOptions(next as any, wanted)));
   if (!Object.keys(patch).length) throw new HttpError(400, "empty", "Nada para atualizar.");
   const rows = must(await db.from("creatives").update(patch).eq("id", id).eq("status", "pending").select("id")) as unknown[];
   if (!rows?.length) throw new HttpError(409, "not_pending", "Só é possível editar criativos que ainda estão na fila.");
@@ -328,6 +368,8 @@ export async function adminRoutes(req: Request, path: string): Promise<Response>
     if (m === "GET" && seg[2] === "publishing") return publishingUsage(seg[1]);
     if (m === "POST" && seg[2] === "links") return createLink(seg[1], req);
     if (m === "GET" && seg[2] === "places") return searchLocations(seg[1], str(new URL(req.url).searchParams.get("q"), 80));
+    if (m === "GET" && seg[2] === "place") return resolveLocation(seg[1], str(new URL(req.url).searchParams.get("ref"), 300));
+    if (m === "GET" && seg[2] === "audio") { const q = new URL(req.url).searchParams; return json(await audioSearch(seg[1], q.get("q"), q.get("type"))); }
   }
   if (m === "POST" && seg[0] === "links" && isUuid(seg[1]) && seg[2] === "revoke") {
     must(await db.from("portal_links").update({ revoked_at: new Date().toISOString() }).eq("id", seg[1]));

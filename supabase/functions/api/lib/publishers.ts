@@ -19,6 +19,7 @@ export type CreativeRow = {
   title: string | null; caption: string; hashtags: string; link_url: string | null; ai_generated: boolean;
   location_id: string | null; audio_name: string | null; auto_music: boolean;
   opt_caption: boolean; opt_location: boolean;
+  audio_id?: string | null; audio_volume?: number | null; video_volume?: number | null;
 };
 
 export type PublishJob = { creative: CreativeRow; account: AccountRow; token: string | null };
@@ -89,6 +90,22 @@ export function classifyError(e: unknown): Failure {
   return { kind: "retry", minutes: 10, maxAttempts: 3, code: null, message, detail: {} };
 }
 
+// Quando a rede recusa justamente a musica ou o local do post, insistir nao adianta: a falha vira definitiva, com
+// um codigo proprio, e o portal oferece publicar sem aquele item. Erros de token, limite e spam nao passam por aqui.
+export function refineFailure(f: Failure, c: CreativeRow | null): Failure {
+  if (!c || f.kind !== "retry" || f.cooldown || !/^(erro da Meta|)$/.test(String(f.detail?.classe ?? "")) && f.code !== "recusado") return f;
+  const text = `${f.message} ${String(f.detail?.message ?? "")}`;
+  const music = c.format === "reel" && c.auto_music === true && Boolean(c.audio_id);
+  const location = c.format !== "story" && c.opt_location !== false && Boolean(c.location_id);
+  if (music && /audio|m[uú]sica|music|sound/i.test(text)) {
+    return { ...f, kind: "fatal", code: "musica_recusada", detail: { ...f.detail, classe: "música recusada pela rede", codigo_original: f.code } };
+  }
+  if (location && /location|localiza|\bplace\b/i.test(text)) {
+    return { ...f, kind: "fatal", code: "local_recusado", detail: { ...f.detail, classe: "local recusado pela rede", codigo_original: f.code } };
+  }
+  return f;
+}
+
 export interface PublisherAdapter {
   readonly provider: string;
   readonly needsToken: boolean;
@@ -128,6 +145,9 @@ const metaInstagram: PublisherAdapter = {
     caption: job.creative.format === "story" ? "" : composeCaption(job.creative),
     aiGenerated: job.creative.ai_generated,
     locationId: job.creative.opt_location === false ? null : job.creative.location_id, audioName: job.creative.audio_name,
+    // Faixa da biblioteca: so no Reel e so com a opcao "Com musica" ligada.
+    audio: job.creative.format === "reel" && job.creative.kind === "video" && job.creative.auto_music && job.creative.audio_id
+      ? { id: job.creative.audio_id, audioVolume: job.creative.audio_volume ?? null, videoVolume: job.creative.video_volume ?? null } : null,
   })),
   poll: (job, ref) => guardMeta(async () => {
     const st = await ig.containerStatus(ref, job.token!);

@@ -151,14 +151,18 @@ export function profile(igUserId: string, token: string) {
 }
 
 export type MediaItem = { kind: "video" | "image"; url: string };
+// Musica da biblioteca do Instagram em um Reel: faixa (GET /ig_audio) e volumes de 1 a 100 (padrao da Meta: 100).
+export type AudioChoice = { id: string; audioVolume?: number | null; videoVolume?: number | null };
 export type PublishInput = {
   kind: "video" | "image" | "carousel"; format: "reel" | "feed" | "story";
   mediaUrl: string; items: MediaItem[]; caption: string; aiGenerated: boolean;
-  locationId?: string | null; audioName?: string | null;
+  locationId?: string | null; audioName?: string | null; audio?: AudioChoice | null;
 };
 
-export async function createContainer(igUserId: string, token: string, p: PublishInput): Promise<string> {
-  if (p.kind === "carousel") return createCarousel(igUserId, token, p);
+const volume = (v: unknown): number | null => (typeof v === "number" && Number.isInteger(v) && v >= 1 && v <= 100 ? v : null);
+
+// Parametros do conteiner de midia unica. Fica separado para ser testado sem chamar a Meta.
+export function containerParams(p: PublishInput): Record<string, string> {
   const params: Record<string, string> = {};
   if (p.format === "story") {
     params.media_type = "STORIES";
@@ -168,15 +172,28 @@ export async function createContainer(igUserId: string, token: string, p: Publis
     params.video_url = p.mediaUrl;
     params.share_to_feed = "true";
     if (p.caption) params.caption = p.caption;
-    // A API so renomeia o audio original do Reel; nao seleciona musica da biblioteca do Instagram.
-    if (p.audioName) params.audio_name = p.audioName;
+    if (p.audio?.id) {
+      // Faixa da biblioteca: so existe em Reels. Com ela, o nome do audio original nao se aplica.
+      const cfg: Record<string, unknown> = { audio_id: p.audio.id };
+      if (volume(p.audio.audioVolume) !== null) cfg.audio_volume = volume(p.audio.audioVolume);
+      if (volume(p.audio.videoVolume) !== null) cfg.video_volume = volume(p.audio.videoVolume);
+      params.audio_configuration = JSON.stringify(cfg);
+    } else if (p.audioName) {
+      // Sem faixa da biblioteca, a API so renomeia o audio original do Reel.
+      params.audio_name = p.audioName;
+    }
   } else {
     params.image_url = p.mediaUrl;
     if (p.caption) params.caption = p.caption;
   }
   if (p.locationId && p.format !== "story") params.location_id = p.locationId;
   if (p.aiGenerated) params.is_ai_generated = "true";
-  const r = await post(`/${igUserId}/media`, params, token);
+  return params;
+}
+
+export async function createContainer(igUserId: string, token: string, p: PublishInput): Promise<string> {
+  if (p.kind === "carousel") return createCarousel(igUserId, token, p);
+  const r = await post(`/${igUserId}/media`, containerParams(p), token);
   return String(r.id);
 }
 
@@ -205,6 +222,80 @@ async function createCarousel(igUserId: string, token: string, p: PublishInput):
   if (p.locationId) params.location_id = p.locationId;
   const r = await post(`/${igUserId}/media`, params, token);
   return String(r.id);
+}
+
+// ---------- Musica (Audio API) ----------
+// Referencia: developers.facebook.com/documentation/instagram-platform/content-publishing/audio-api
+// GET /ig_audio?audio_type=music|original_sound&user_id={ig}[&search_query=...]. Sem busca, devolve o que esta em alta.
+// So vem audio liberado pela Meta para uso por terceiros: a lista pode ser menor que a do aplicativo.
+export type AudioTrack = {
+  id: string; title: string; artist: string | null; duration_ms: number | null; cover: string | null; preview: string | null;
+  type: "music" | "original_sound"; username: string | null;
+};
+export function toAudioTrack(a: any, type: "music" | "original_sound"): AudioTrack | null {
+  const id = a?.audio_id ?? a?.id;
+  if (id === undefined || id === null || String(id).trim() === "") return null;
+  const s = (v: unknown, max: number) => (typeof v === "string" && v.trim() ? v.trim().slice(0, max) : null);
+  return {
+    id: String(id), title: s(a.title, 160) ?? (type === "music" ? "Faixa sem título" : "Áudio original"),
+    artist: s(a.display_artist, 120) ?? (s(a.ig_username, 60) ? `@${s(a.ig_username, 60)}` : null),
+    duration_ms: typeof a.duration_in_ms === "number" && a.duration_in_ms > 0 ? Math.round(a.duration_in_ms) : null,
+    cover: s(a.cover_artwork_thumbnail_uri ?? a.cover_artwork_thumbnail_url ?? a.profile_picture_url, 1000),
+    preview: s(a.download_url ?? a.on_platform_audio_preview_link, 1000),
+    type, username: s(a.ig_username, 60),
+  };
+}
+export async function searchAudio(igUserId: string, token: string, query: string, type: "music" | "original_sound" = "music"): Promise<AudioTrack[]> {
+  const params: Record<string, string> = { audio_type: type, user_id: igUserId };
+  if (query.trim()) params.search_query = query.trim().slice(0, 80);
+  const r = await get("/ig_audio", params, token);
+  const list = Array.isArray(r?.audio) ? r.audio : Array.isArray(r?.data) ? r.data : [];
+  return list.map((a: any) => toAudioTrack(a, type)).filter((t: AudioTrack | null): t is AudioTrack => t !== null).slice(0, 30);
+}
+
+// ---------- Local ----------
+// O Instagram recebe o local como o ID de uma Pagina do Facebook que tenha endereco. O time pode informar o ID
+// ou colar o link da Pagina. Devolve { id } quando o proprio texto traz o numero e { slug } quando traz so o nome
+// da Pagina (ai depende de consulta a Graph, que exige um recurso do app). Sem nada aproveitavel, null.
+const FB_RESERVED = new Set(["pages", "p", "people", "profile.php", "groups", "events", "watch", "share", "sharer", "story.php", "photo", "photo.php", "reel", "reels",
+  "marketplace", "gaming", "login", "help", "hashtag", "search", "places", "permalink.php", "media", "business", "ads", "l.php", "plugins", "dialog", "stories", "videos", "posts"]);
+export function parsePlaceRef(input: string): { id?: string; slug?: string } | null {
+  const s = (input ?? "").trim();
+  if (!s) return null;
+  if (/^\d{5,25}$/.test(s)) return { id: s };
+  let u: URL;
+  try { u = new URL(/^https?:\/\//i.test(s) ? s : `https://${s}`); } catch (_) { return null; }
+  if (!/(^|\.)(facebook|fb)\.com$/i.test(u.hostname)) return null;
+  const qid = u.searchParams.get("id") ?? u.searchParams.get("page_id");
+  if (qid && /^\d{5,25}$/.test(qid)) return { id: qid };
+  const seg = u.pathname.split("/").filter(Boolean).map((x) => { try { return decodeURIComponent(x); } catch (_) { return x; } });
+  if (!seg.length) return null;
+  const head = seg[0].toLowerCase();
+  // facebook.com/pages/Nome/123, facebook.com/people/Nome/123, facebook.com/p/Nome-123, facebook.com/123
+  for (const part of [...seg].reverse()) if (/^\d{5,25}$/.test(part)) return { id: part };
+  if (head === "p" && seg[1]) { const m = /-(\d{5,25})$/.exec(seg[1]); if (m) return { id: m[1] }; }
+  const tail = /-(\d{9,25})$/.exec(seg[0]);
+  if (tail && !FB_RESERVED.has(head)) return { id: tail[1] };
+  if (FB_RESERVED.has(head) || !/^[A-Za-z0-9._-]{3,80}$/.test(seg[0])) return null;
+  return { slug: seg[0] };
+}
+
+export type Place = { id: string; name: string | null; address: string | null; verified: boolean };
+const placeAddress = (loc: any) => [loc?.street, loc?.city, loc?.state].filter(Boolean).join(", ") || null;
+// Confere o local na Graph quando o app pode ler Paginas publicas. Sem esse recurso, um ID numerico segue sem
+// conferencia (a Meta valida na publicacao) e um link so com o nome da Pagina nao pode ser resolvido.
+export async function resolvePlace(ref: { id?: string; slug?: string }, tokens: string[]): Promise<Place> {
+  const target = ref.id ?? ref.slug;
+  if (!target) throw new IgError("Local inválido.", 400);
+  let last: IgError | null = null;
+  for (const token of tokens) {
+    try {
+      const r = await get(`/${encodeURIComponent(target)}`, { fields: "id,name,location" }, token);
+      if (r?.id) return { id: String(r.id), name: r.name ?? null, address: placeAddress(r.location), verified: true };
+    } catch (e) { if (e instanceof IgError) last = e; else throw e; }
+  }
+  if (ref.id) return { id: ref.id, name: null, address: null, verified: false };
+  throw last ?? new IgError("Não foi possível consultar esta Página.", 400);
 }
 
 // Busca Paginas com dados de local para usar como location_id. Depende do tipo de token e dos recursos do app.

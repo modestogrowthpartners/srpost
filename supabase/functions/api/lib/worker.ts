@@ -5,11 +5,11 @@
 import { db, getSetting, must, one, SUPABASE_URL } from "./core.ts";
 import * as ig from "./instagram.ts";
 import * as up from "./uploadpost.ts";
-import { AccountRow, adapterFor, classifyError, CreativeRow, DeferError, Failure, PublishJob, ReconnectError } from "./publishers.ts";
+import { AccountRow, adapterFor, classifyError, CreativeRow, DeferError, Failure, PublishJob, ReconnectError, refineFailure } from "./publishers.ts";
 
 type Summary = Record<string, number | string | string[]>;
 export const ACCOUNT_FIELDS = "id, client_id, platform, provider, provider_ref, external_id, status, token_issued_at, token_expires_at, updated_at, simulated, cooldown_until, spam_strikes";
-const CREATIVE_FIELDS = "kind, format, media_url, media, title, caption, hashtags, link_url, ai_generated, location_id, audio_name, auto_music, opt_caption, opt_location";
+const CREATIVE_FIELDS = "kind, format, media_url, media, title, caption, hashtags, link_url, ai_generated, location_id, audio_name, auto_music, opt_caption, opt_location, audio_id, audio_volume, video_volume";
 const VALIDATE_EVERY_MS = 6 * 3_600_000;
 const LOCK_TTL_SECONDS = 170;
 
@@ -147,10 +147,11 @@ async function startJobs(sum: Summary) {
   const claimed = (must(await db.rpc("worker_claim_due", { p_limit: 12 })) ?? []) as any[];
   for (const post of claimed) {
     const account = await accountOf(post.client_id, post.platform);
+    let job: PublishJob | null = null;
     try {
       if (!account) throw new ReconnectError("Conta não conectada.", "sem_conta");
       const adapter = adapterFor(account);
-      const job = await jobFor(post, account);
+      job = await jobFor(post, account);
       if (job.creative.format === "story" && job.creative.kind === "image") await ensureStory916(post, job);
       // Limite informado pela propria rede (Meta: publicacoes em 24 horas). Atingido, o post espera.
       const quota = adapter.quota ? await adapter.quota(job) : null;
@@ -163,7 +164,7 @@ async function startJobs(sum: Summary) {
       }).eq("id", post.id);
       sum.started = (sum.started as number) + 1;
     } catch (e) {
-      await handleFailure(post, account, "start", e instanceof StoryFitError ? storyFailure(e) : classifyError(e), sum);
+      await handleFailure(post, account, "start", e instanceof StoryFitError ? storyFailure(e) : refineFailure(classifyError(e), job?.creative ?? null), sum);
     }
   }
 }
@@ -172,16 +173,18 @@ async function finishJobs(sum: Summary) {
   const { data: posts } = await db.from("posts").select("*").eq("status", "processing").not("container_id", "is", null).limit(20);
   for (const post of posts ?? []) {
     const account = await accountOf(post.client_id, post.platform);
+    let job: PublishJob | null = null;
     try {
       if (!account) throw new ReconnectError("Conta não conectada.", "sem_conta");
       const adapter = adapterFor(account);
-      const res = await adapter.poll(await jobFor(post, account), post.container_id);
+      job = await jobFor(post, account);
+      const res = await adapter.poll(job, post.container_id);
       if (res.state === "pending") {
         const age = Date.now() - new Date(post.container_created_at ?? post.created_at).getTime();
         if (age > adapter.timeoutMs) await handleFailure(post, account, "publish", plainFailure("timeout", "A rede demorou demais para processar a mídia."), sum);
         continue;
       }
-      if (res.state === "failed") { await handleFailure(post, account, "publish", plainFailure("recusado", res.error), sum); continue; }
+      if (res.state === "failed") { await handleFailure(post, account, "publish", refineFailure(plainFailure("recusado", res.error), job.creative), sum); continue; }
       await db.from("posts").update({
         status: "published", media_id: res.mediaId, permalink: res.permalink, published_at: new Date().toISOString(),
       }).eq("id", post.id);
@@ -190,7 +193,7 @@ async function finishJobs(sum: Summary) {
       await logAttempt(post, account, "publish", "ok");
       sum.published = (sum.published as number) + 1;
     } catch (e) {
-      await handleFailure(post, account, "publish", classifyError(e), sum);
+      await handleFailure(post, account, "publish", refineFailure(classifyError(e), job?.creative ?? null), sum);
     }
   }
 }
