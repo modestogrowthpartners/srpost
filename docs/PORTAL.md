@@ -146,6 +146,37 @@ curl -X POST "https://qmmhqhebxynycjxqxber.supabase.co/functions/v1/api/ingest/c
 - `external_ref` evita duplicar o mesmo criativo se o fluxo rodar duas vezes.
 - As mídias precisam ser https e continuar públicas até a publicação. Para hospedar no Supabase, peça uma URL de upload em `POST /ingest/upload-url` (`client_slug`, `filename`, `content_type`), envie o arquivo com `PUT` na `signed_url` e use o `path` retornado como `media_path`.
 
+## Envio em lote (ZIP)
+
+No painel, na página do cliente, o bloco **Novos criativos > Envio em lote (ZIP)** recebe um ZIP com os criativos prontos. O ZIP é aberto no próprio navegador (`portal/lote.js`, sem biblioteca e sem servidor): nada é enviado até o time conferir a lista e clicar em enviar.
+
+| No ZIP | Vira |
+| --- | --- |
+| Imagem solta (JPG, PNG, WEBP) | Post no feed (ou story, se o time trocar o formato) |
+| Vídeo solto (MP4, MOV) | Reel (ou story) |
+| Subpasta com 2 a 10 mídias | Carrossel, na ordem dos nomes. Acima de 10, entram as 10 primeiras, com aviso |
+| `nome.txt` ao lado de `nome.jpg` | Legenda daquele criativo. Se as últimas linhas só tiverem hashtags, elas vão para o campo de hashtags |
+| `legenda.txt` dentro da subpasta | Legenda do carrossel |
+| Uma planilha `.csv` | Legenda, hashtags, link, data, hora, formato, redes e título de cada criativo |
+
+Regras da planilha:
+
+- Colunas aceitas: `arquivo`, `legenda`, `hashtags`, `link`, `data`, `hora`, `formato`, `redes`, `titulo`, `story`, `local_id`, `local`, `ia`. Só `arquivo` é obrigatória. O painel tem um botão que baixa o modelo.
+- `arquivo` é o nome da mídia, com ou sem extensão, ou o nome da subpasta do carrossel. Acento, maiúscula, espaço e hífen não atrapalham a comparação.
+- Separador ponto e vírgula ou vírgula, em UTF-8 ou no formato que o Excel salva.
+- `data` em `28/12/2026` ou `2026-12-28`; `hora` em `18:30` ou `18h30`. Data sem hora usa o primeiro horário do agente. O horário é o do computador de quem envia.
+- `formato`: `feed`, `reel` ou `story`. `redes`: `instagram`, `tiktok` ou `ambos`.
+- Com planilha, a ordem das linhas vira a ordem dos criativos. O que não está na planilha vem depois, por nome.
+- Quando a planilha não traz legenda para um criativo, vale o `.txt` dele.
+
+**Agendar em sequência** distribui os criativos da lista pelos horários informados, um em cada horário, dia após dia, e pode preencher só os que ficaram sem data. Cada criativo continua com o próprio campo de data e hora.
+
+No envio, cada criativo vai em uma chamada, na ordem da lista, direto para a fila de aprovação do cliente, com a data escolhida em `suggested_at`. Se um falhar, os anteriores já estão na fila, o motivo aparece no próprio criativo e os demais continuam na tela para corrigir e reenviar, sem duplicar. Depois que o cliente aprova, o post sai na data escolhida; se ela já tiver passado, sai no próximo horário livre do agente.
+
+Limites: 100 criativos por ZIP, 50 MB por mídia, ZIP sem senha.
+
+Testes: `node portal/tests/lote.test.mjs` (leitor de ZIP, planilha, datas e agenda).
+
 ## Tentativas de publicação e reconexão
 
 Cada tentativa de publicação fica registrada na tabela `post_attempts` (fase, resultado, código e mensagem como a rede devolveu) e aparece no painel do time, abaixo do post. O registro não é apagado quando o post sai, e as falhas também vão para o log da função (`publish_attempt`).

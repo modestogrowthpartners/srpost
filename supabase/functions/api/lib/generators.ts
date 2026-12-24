@@ -125,7 +125,7 @@ class ClaudeText implements TextGenerator {
       });
     } catch (e) { throw claudeError(e); }
     if (res.stop_reason === "refusal") {
-      const category = res.stop_details?.category;
+      const category = (res.stop_details as { category?: string | null } | null | undefined)?.category;
       throw new Error(`O Claude recusou escrever este texto${category ? ` (categoria ${category})` : ""}. Revise o contexto, os temas e o pedido de ajuste deste agente.`);
     }
     if (res.stop_reason === "max_tokens") throw new Error("A resposta do Claude foi cortada pelo limite de tokens antes do fim.");

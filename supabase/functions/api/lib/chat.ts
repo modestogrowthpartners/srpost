@@ -757,7 +757,7 @@ export async function claudeChat(
       tools: DIAG_TOOLS, messages,
       // Nova tentativa automatica so enquanto duas esperas de 45 s cabem no prazo: a soma precisa ficar abaixo do limite da funcao.
     }, { timeout: Math.max(5_000, Math.min(45_000, left)), maxRetries: left > 95_000 ? 1 : 0 });
-    if (res.stop_reason === "refusal") return { ok: false, reason: "refusal", detail: res.stop_details?.category ?? null, iterations: i + 1 };
+    if (res.stop_reason === "refusal") return { ok: false, reason: "refusal", detail: (res.stop_details as { category?: string | null } | null | undefined)?.category ?? null, iterations: i + 1 };
     const uses = res.content.filter((b): b is Anthropic.Beta.BetaToolUseBlock => b.type === "tool_use");
     if (res.stop_reason === "max_tokens" && uses.length) return { ok: false, reason: "truncated", detail: null, iterations: i + 1 };
     messages.push({ role: "assistant", content: res.content }); // conteudo inteiro, sem alterar

@@ -51,7 +51,7 @@ main { padding-block: 24px 64px; display: grid; gap: 18px; }
 .grid { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); }
 .f { display: grid; gap: 4px; min-width: 0; }
 .f.wide { grid-column: 1 / -1; }
-input[type=text], input[type=password], input[type=number], input[type=datetime-local], textarea, select { width: 100%; min-height: 40px; padding: 8px 12px; border: 1.5px solid var(--ink); border-radius: 10px; background: var(--bg); }
+input[type=text], input[type=password], input[type=number], input[type=datetime-local], input[type=date], input[type=url], textarea, select { width: 100%; min-height: 40px; padding: 8px 12px; border: 1.5px solid var(--ink); border-radius: 10px; background: var(--bg); }
 textarea { min-height: 72px; resize: vertical; }
 .pill { display: inline-flex; align-items: center; min-height: 22px; padding: 0 9px; border: 1.5px solid var(--ink); border-radius: 999px; font-family: var(--display); font-weight: 600; font-size: 0.72rem; background: var(--soft); white-space: nowrap; }
 .pill.ok { background: var(--approve); color: #FFF; } .pill.wait { background: var(--sky); } .pill.fix { background: var(--butter); }
@@ -98,6 +98,7 @@ code, .mono { font-family: var(--body); font-size: 0.8rem; padding: 6px 10px; bo
 <div id="toast" hidden role="status"></div>
 
 <script src="config.js"></script>
+<script src="lote.js"></script>
 <script>
 (function () {
   "use strict";
@@ -309,14 +310,59 @@ code, .mono { font-family: var(--body); font-size: 0.8rem; padding: 6px 10px; bo
         } }))), linkOut, links));
 
     // upload
+    var LOTE = window.SRPOST_LOTE, SEND_TEXT = "Enviar para a fila do cliente", MAX_BATCH = 100;
     var files = el("input", { type: "file", multiple: true, accept: "video/mp4,video/quicktime,image/jpeg,image/png,image/webp", id: "files" });
+    var zipFile = el("input", { type: "file", accept: ".zip,application/zip,application/x-zip-compressed", id: "zipFile" });
     var asCarousel = el("input", { type: "checkbox", id: "asCarousel" });
-    var drafts = el("div", { class: "rows" }), pending = [];
-    var sendBtn = el("button", { class: "btn", type: "button", text: "Enviar para a fila do cliente", disabled: true });
-    function addDraft(fileList, revisionOf) {
-      var list = Array.prototype.slice.call(fileList);
+    var drafts = el("div", { class: "rows", id: "drafts" }), pending = [], sending = false;
+    var sendBtn = el("button", { class: "btn", type: "button", text: SEND_TEXT, disabled: true });
+    var zipNotes = el("div", { class: "rows", id: "zipNotes", "aria-live": "polite" });
+    var agentTimes = ((c.agent && c.agent.post_times) || []).filter(function (t) { return LOTE.parseTime(t); });
+    // Agenda em sequencia: aparece quando ha dois ou mais criativos na lista.
+    var today = new Date(), seqStart = el("input", { type: "date", id: "seqStart", value: today.getFullYear() + "-" + ("0" + (today.getMonth() + 1)).slice(-2) + "-" + ("0" + today.getDate()).slice(-2) });
+    var seqTimes = el("input", { type: "text", id: "seqTimes", value: (agentTimes.length ? agentTimes : ["12:00", "18:30"]).join(", "), placeholder: "12:00, 18:30" });
+    var seqOnlyEmpty = el("input", { type: "checkbox", id: "seqOnlyEmpty" });
+    var seqBox = el("div", { class: "upl", id: "seqBox", hidden: true }, el("span", { class: "label", text: "Agendar em sequência" }),
+      el("p", { class: "muted", text: "Distribui os criativos da lista abaixo, na ordem em que aparecem: um em cada horário, dia após dia. Depois ainda dá para mudar a data de qualquer um. O horário é o deste computador." }),
+      el("div", { class: "grid" }, field("Primeiro dia", seqStart), field("Horários de cada dia (HH:MM, separados por vírgula)", seqTimes)),
+      el("label", { class: "check" }, seqOnlyEmpty, "Preencher só os criativos que ainda estão sem data"),
+      el("div", { style: "display:flex;flex-wrap:wrap;gap:8px" },
+        el("button", { class: "btn ghost sm", type: "button", id: "seqApply", text: "Distribuir datas", onclick: function () {
+          var times = seqTimes.value.split(/[,;]+/).map(function (t) { return t.trim(); }).filter(Boolean);
+          if (!times.length || times.some(function (t) { return !LOTE.parseTime(t); })) return toast("Confira os horários: use o formato 12:00, 18:30.", true);
+          var targets = pending.filter(function (d) { return !seqOnlyEmpty.checked || !d.when.value; });
+          if (!targets.length) return toast("Todos os criativos já têm data.");
+          var taken = {}; pending.forEach(function (d) { if (targets.indexOf(d) < 0 && d.when.value) taken[d.when.value] = true; });
+          var slots = LOTE.sequence(seqStart.value, times, targets.length + Object.keys(taken).length).filter(function (s) { return !taken[s]; });
+          targets.forEach(function (d, i) { d.when.value = slots[i] || ""; });
+          toast(targets.length + " criativos distribuídos de " + date(new Date(slots[0]).toISOString()) + " a " + date(new Date(slots[targets.length - 1]).toISOString()) + ".");
+        } }),
+        el("button", { class: "btn ghost sm", type: "button", text: "Limpar datas", onclick: function () { pending.forEach(function (d) { d.when.value = ""; }); toast("Datas limpas. Sem data, cada post sai no próximo horário livre do agente depois da aprovação."); } })));
+    function refreshDrafts() {
+      sendBtn.disabled = sending || !pending.length; seqBox.hidden = pending.length < 2;
+      if (!sending) sendBtn.textContent = pending.length > 1 ? "Enviar " + pending.length + " criativos para a fila do cliente" : SEND_TEXT;
+    }
+    // Previas em fila, uma por vez: um lote grande nao abre dezenas de imagens ao mesmo tempo.
+    var previewQueue = Promise.resolve();
+    function preview(host, f) {
+      if (f.type.indexOf("image/") !== 0) { host.appendChild(el("span", { style: "color:#FFF;font-size:0.65rem;display:grid;place-content:center;height:100%", text: "VÍDEO" })); return; }
+      previewQueue = previewQueue.then(function () {
+        if (!host.isConnected) return null;
+        return Promise.resolve(f.lazy ? f.lazy() : f).then(function (blob) {
+          return new Promise(function (done) {
+            var url = URL.createObjectURL(blob), img = el("img", { alt: "", style: "width:100%;height:100%;object-fit:cover;display:block" });
+            img.onload = img.onerror = function () { URL.revokeObjectURL(url); done(); };
+            img.src = url; host.appendChild(img);
+          });
+        });
+      }).catch(function () { /* sem previa: o envio mostra o erro do arquivo, se houver */ });
+    }
+    // Um arquivo do rascunho e um File do seletor ou uma entrada do ZIP, extraida so quando precisa (lazy).
+    function fromZip(e) { return { name: e.baseName, type: e.mediaType, size: e.size, lazy: function () { return e.blob(e.mediaType); }, release: function () { if (e.release) e.release(); } }; }
+    function addDraft(fileList, revisionOf, preset, batch) {
+      var list = Array.prototype.slice.call(fileList), p = preset || {};
       var carousel = list.length > 1, isVideo = !carousel && list[0].type.indexOf("video/") === 0;
-      var nets = netChecks(agentNets);
+      var nets = netChecks(p.platforms || agentNets);
       var d = { files: list, carousel: carousel, isVideo: isVideo, revisionOf: revisionOf || null, nets: nets,
         title: el("input", { type: "text", placeholder: "Título interno (aparece no cartão)" }),
         caption: el("textarea", { placeholder: "Legenda do post" }), hashtags: el("input", { type: "text", placeholder: "#hashtags (até 30)" }),
@@ -325,7 +371,8 @@ code, .mono { font-family: var(--body); font-size: 0.8rem; padding: 6px 10px; bo
         locName: el("input", { type: "text", placeholder: "Nome do local (aparece para o cliente)" }),
         audio: el("input", { type: "text", placeholder: "Ex.: Som original - Café Aurora" }), music: el("input", { type: "checkbox" }),
         link: el("input", { type: "url", placeholder: "https://... (vai no fim da legenda, como texto)" }),
-        story: el("input", { type: "checkbox" }), withCaption: el("input", { type: "checkbox", checked: true }), withLocation: el("input", { type: "checkbox", checked: true }) };
+        story: el("input", { type: "checkbox" }), withCaption: el("input", { type: "checkbox", checked: true }), withLocation: el("input", { type: "checkbox", checked: true }),
+        error: el("div", { class: "notice bad", hidden: true }) };
       (carousel ? [["feed", "Carrossel no feed"]] : isVideo ? [["reel", "Reel"], ["story", "Story"]] : [["feed", "Post no feed"], ["story", "Story"]])
         .forEach(function (o) { d.format.appendChild(el("option", { value: o[0], text: o[1] })); });
       var total = list.reduce(function (a, f) { return a + f.size; }, 0), tooBig = list.some(function (f) { return f.size > MAX_BYTES; });
@@ -341,27 +388,46 @@ code, .mono { font-family: var(--body); font-size: 0.8rem; padding: 6px 10px; bo
           });
         }).catch(function (e) { places.appendChild(el("div", { class: "notice warn", text: e.message })); });
       } });
-      var box = el("div", { class: "upl" },
-        el("div", { class: "head" }, el("b", { text: (carousel ? "Carrossel com " + list.length + " mídias" : list[0].name) + " (" + (total / 1048576).toFixed(1) + " MB)" + (revisionOf ? " · nova versão" : "") }),
-          el("button", { class: "btn ghost sm", type: "button", text: "Remover", onclick: function () { pending = pending.filter(function (x) { return x !== d; }); box.remove(); sendBtn.disabled = !pending.length; } })),
+      var thumb = el("div", { class: "thumb", style: "width:44px;aspect-ratio:4/5;border-radius:6px;overflow:hidden;background:var(--ink);flex:none" });
+      // No lote, o que muda pouco fica recolhido: a lista inteira cabe na tela e a data de cada um fica a vista.
+      var more = el("details", { open: !batch }, el("summary", { class: "label", style: "cursor:pointer", text: "Local, IA e opções do post" }),
+        el("div", { style: "display:grid;gap:10px;padding-top:10px" },
+          el("div", { class: "grid" }, field("Local: nome", d.locName), field("Local: ID da Página (Instagram)", d.locId),
+            el("div", { class: "f", style: "align-content:end;justify-items:start" }, searchBtn),
+            isVideo ? field("Nome do áudio do Reel (só renomeia o áudio original)", d.audio) : null),
+          places,
+          el("label", { class: "check" }, d.ai, "Conteúdo gerado por IA (marca o post como tal nas redes)"),
+          el("span", { class: "label", text: "Opções (o cliente pode mudar antes de aprovar)" }),
+          el("label", { class: "check" }, d.story, "Subir também no story do Instagram (sai sem legenda, link e local; não vale para TikTok nem para criativo que já é story)"),
+          el("label", { class: "check" }, d.withCaption, "Com legenda (legenda, link e hashtags; story não leva legenda pela API)"),
+          isVideo ? el("p", { class: "muted", text: "Com música: indisponível em vídeo. A API do Instagram não escolhe música da biblioteca; a música precisa estar no arquivo." })
+            : el("label", { class: "check" }, d.music, "Com música (só TikTok, em posts de foto: música automática do provedor; o Instagram não aceita música pela API)"),
+          el("label", { class: "check" }, d.withLocation, "Com localização (só Instagram; usa o local informado acima)")));
+      var box = d.box = el("div", { class: "upl" },
+        el("div", { class: "head" },
+          el("span", { style: "display:flex;align-items:center;gap:10px;min-width:0;overflow-wrap:anywhere" }, thumb,
+            el("b", { text: (carousel ? "Carrossel com " + list.length + " mídias" : list[0].name) + " (" + (total < 104858 ? Math.max(1, Math.round(total / 1024)) + " KB" : (total / 1048576).toFixed(1) + " MB") + ")" + (revisionOf ? " · nova versão" : "") })),
+          el("button", { class: "btn ghost sm", type: "button", text: "Remover", onclick: function () { if (sending) return; pending = pending.filter(function (x) { return x !== d; }); box.remove(); refreshDrafts(); } })),
         carousel ? el("p", { class: "muted", text: list.map(function (f, i) { return (i + 1) + ". " + f.name; }).join("  ") }) : null,
         tooBig ? el("div", { class: "notice bad", text: "Há arquivo acima de 50 MB. Comprima antes de enviar." }) : null,
-        el("div", { class: "grid" }, field("Título", d.title), field("Formato", d.format), field("Data sugerida (horário deste computador; vazio = próximo horário livre)", d.when),
+        d.error,
+        el("div", { class: "grid" }, field("Título", d.title), field("Formato", d.format), field("Data e hora (vazio: próximo horário livre)", d.when),
           el("div", { class: "f" }, el("span", { class: "label", text: "Publicar em" }), nets.node),
-          field("Legenda", d.caption, true), field("Link do post", d.link, true), field("Hashtags", d.hashtags, true),
-          field("Local: nome", d.locName), field("Local: ID da Página (Instagram)", d.locId),
-          el("div", { class: "f", style: "align-content:end;justify-items:start" }, searchBtn),
-          isVideo ? field("Nome do áudio do Reel (só renomeia o áudio original)", d.audio) : null),
-        places,
-        el("label", { class: "check" }, d.ai, "Conteúdo gerado por IA (marca o post como tal nas redes)"),
-        el("span", { class: "label", text: "Opções (o cliente pode mudar antes de aprovar)" }),
-        el("label", { class: "check" }, d.story, "Subir também no story do Instagram (sai sem legenda, link e local; não vale para TikTok nem para criativo que já é story)"),
-        el("label", { class: "check" }, d.withCaption, "Com legenda (legenda, link e hashtags; story não leva legenda pela API)"),
-        isVideo ? el("p", { class: "muted", text: "Com música: indisponível em vídeo. A API do Instagram não escolhe música da biblioteca; a música precisa estar no arquivo." })
-          : el("label", { class: "check" }, d.music, "Com música (só TikTok, em posts de foto: música automática do provedor; o Instagram não aceita música pela API)"),
-        el("label", { class: "check" }, d.withLocation, "Com localização (só Instagram; usa o local informado acima)"));
-      d.title.value = (carousel ? "Carrossel" : list[0].name.replace(/\.[^.]+$/, "").replace(/[_-]+/g, " ")).slice(0, 80);
-      drafts.appendChild(box); pending.push(d); sendBtn.disabled = false;
+          field("Legenda", d.caption, true), field("Link do post", d.link, true), field("Hashtags", d.hashtags, true)),
+        more);
+      d.title.value = (p.title || (carousel ? "Carrossel" : list[0].name.replace(/\.[^.]+$/, "").replace(/[_-]+/g, " "))).slice(0, 80);
+      if (p.caption) d.caption.value = p.caption;
+      if (p.hashtags) d.hashtags.value = p.hashtags;
+      if (p.link) d.link.value = p.link;
+      if (p.when) d.when.value = p.when;
+      if (p.format && Array.prototype.some.call(d.format.options, function (o) { return o.value === p.format; })) d.format.value = p.format;
+      if (p.story != null) d.story.checked = !!p.story;
+      if (p.ai != null) d.ai.checked = !!p.ai;
+      if (p.locId) d.locId.value = p.locId;
+      if (p.locName) d.locName.value = p.locName;
+      drafts.appendChild(box); pending.push(d); refreshDrafts();
+      preview(thumb, list[0]);
+      return d;
     }
     files.addEventListener("change", function () {
       var list = Array.prototype.slice.call(files.files);
@@ -371,9 +437,58 @@ code, .mono { font-family: var(--body); font-size: 0.8rem; padding: 6px 10px; bo
       } else list.forEach(function (f) { addDraft([f]); });
       files.value = "";
     });
-    function sendFile(file) {
-      var isVid = file.type.indexOf("video/") === 0;
-      return prepare(file, isVid).then(function (media) {
+    // Envio em lote: abre o ZIP no navegador e cria um rascunho por criativo, ja com legenda e data quando vierem no ZIP.
+    function loadZip(file) {
+      zipNotes.textContent = ""; zipNotes.appendChild(el("p", { class: "muted", text: "Abrindo " + file.name + "..." }));
+      LOTE.readZip(file).then(function (entries) {
+        var plan = LOTE.planBatch(entries);
+        return (plan.csv ? plan.csv.text() : Promise.resolve(null)).then(function (csvText) {
+          var out = { items: plan.items, warnings: plan.warnings.slice(), ignored: plan.ignored, csv: plan.csv, matched: 0 };
+          if (csvText != null) {
+            var r = LOTE.applyCsv(plan.items, csvText, { defaultTime: agentTimes[0] || "12:00" });
+            out.items = r.items; out.warnings = out.warnings.concat(r.warnings); out.matched = r.matched || 0;
+          }
+          if (out.items.length > MAX_BATCH) {
+            out.warnings.push("O ZIP tem " + out.items.length + " criativos. Carreguei os " + MAX_BATCH + " primeiros: envie o restante em outro ZIP.");
+            out.items = out.items.slice(0, MAX_BATCH);
+          }
+          // Legenda do .txt: vale quando a planilha nao trouxe legenda para aquele criativo.
+          return Promise.all(out.items.map(function (it) {
+            if (!it.captionEntry || (it.preset && it.preset.caption)) return null;
+            return it.captionEntry.text().then(function (t) {
+              var cap = LOTE.splitCaption(t); it.preset = it.preset || {};
+              it.preset.caption = cap.caption; if (!it.preset.hashtags) it.preset.hashtags = cap.hashtags;
+            });
+          })).then(function () { return out; });
+        });
+      }).then(function (r) {
+        zipNotes.textContent = "";
+        if (!r.items.length) {
+          zipNotes.appendChild(el("div", { class: "notice bad", text: "Nenhuma imagem ou vídeo encontrado em " + file.name + ". Formatos aceitos: JPG, PNG, WEBP, MP4 e MOV." }));
+          return;
+        }
+        var withCaption = 0, withDate = 0;
+        r.items.forEach(function (it) {
+          var ps = Object.assign({ title: it.title }, it.preset || {});
+          if (ps.caption) withCaption++; if (ps.when) withDate++;
+          addDraft(it.media.map(fromZip), null, ps, true);
+        });
+        zipNotes.appendChild(el("div", { class: "notice", id: "zipSummary", text: r.items.length + (r.items.length === 1 ? " criativo carregado de " : " criativos carregados de ") + file.name
+          + ": " + withCaption + " com legenda, " + withDate + " com data." + (r.csv ? " Planilha " + r.csv.name.split("/").pop() + ": " + r.matched + (r.matched === 1 ? " linha usada." : " linhas usadas.") : "")
+          + (withDate < r.items.length ? " Use Agendar em sequência para dar data aos demais, ou deixe vazio para sair no próximo horário livre." : "")
+          + " Nada foi enviado ainda: confira a lista e clique em enviar." }));
+        r.warnings.forEach(function (w) { zipNotes.appendChild(el("div", { class: "notice warn", text: w })); });
+        if (r.ignored.length) zipNotes.appendChild(el("div", { class: "notice warn", text: "Fora dos formatos aceitos, não entraram: " + r.ignored.slice(0, 8).join(", ") + (r.ignored.length > 8 ? " e mais " + (r.ignored.length - 8) : "") + "." }));
+      }).catch(function (e) {
+        zipNotes.textContent = ""; zipNotes.appendChild(el("div", { class: "notice bad", text: (e && e.message) || "Não foi possível abrir o ZIP." }));
+      });
+    }
+    zipFile.addEventListener("change", function () { var f = zipFile.files[0]; zipFile.value = ""; if (f) loadZip(f); });
+    function sendFile(f) {
+      var isVid = f.type.indexOf("video/") === 0;
+      return Promise.resolve(f.lazy ? f.lazy().then(function (blob) { return new File([blob], f.name, { type: f.type }); }) : f).then(function (file) {
+        return prepare(file, isVid);
+      }).then(function (media) {
         return upload(id, media.blob, media.name, media.type).then(function (path) {
           return (media.thumb ? upload(id, media.thumb, "capa.jpg", "image/jpeg").catch(function () { return null; }) : Promise.resolve(null)).then(function (thumbPath) {
             return { media_path: path, thumb_path: thumbPath || undefined, kind: isVid ? "video" : "image" };
@@ -381,31 +496,54 @@ code, .mono { font-family: var(--body); font-size: 0.8rem; padding: 6px 10px; bo
         });
       });
     }
+    // Envia um criativo por vez. Se um falhar, os anteriores ja estao na fila do cliente e os demais continuam na tela.
     sendBtn.addEventListener("click", function () {
+      if (sending) return;
       if (pending.some(function (x) { return x.files.some(function (f) { return f.size > MAX_BYTES; }); })) return toast("Remova os arquivos acima de 50 MB.", true);
       if (pending.some(function (x) { return !x.nets.value().length; })) return toast("Escolha ao menos uma rede em cada criativo.", true);
-      sendBtn.disabled = true; var total = pending.length, done = 0;
-      var items = [];
-      pending.reduce(function (chain, d) {
-        return chain.then(function () {
-          sendBtn.textContent = "Enviando " + (done + 1) + " de " + total + "...";
-          return d.files.reduce(function (c2, f) { return c2.then(function (acc) { return sendFile(f).then(function (m) { acc.push(m); return acc; }); }); }, Promise.resolve([])).then(function (media) {
-            var item = { format: d.format.value, title: d.title.value, caption: d.caption.value, hashtags: d.hashtags.value, platforms: d.nets.value(),
-              ai_generated: d.ai.checked, revision_of: d.revisionOf || undefined, link: d.link.value.trim() || undefined,
-              options: { story: d.story.checked, caption: d.withCaption.checked, music: d.music.checked, location: d.withLocation.checked },
-              location_id: d.locId.value.trim() || undefined, location_name: d.locName.value.trim() || undefined, audio_name: d.audio.value.trim() || undefined,
-              suggested_at: d.when.value ? new Date(d.when.value).toISOString() : null };
-            if (d.carousel) item.media = media; else { item.kind = media[0].kind; item.media_path = media[0].media_path; item.thumb_path = media[0].thumb_path; }
-            items.push(item); done++;
-          });
-        });
-      }, Promise.resolve()).then(function () { return api("POST", "/admin/creatives", { client_id: id, items: items }); })
-        .then(function () { toast(total + (total === 1 ? " criativo enviado." : " criativos enviados.")); loadClient(id); })
-        .catch(function (e) { sendBtn.disabled = false; sendBtn.textContent = "Enviar para a fila do cliente"; fail(e); });
+      var queue = pending.slice(), total = queue.length, done = 0;
+      sending = true; sendBtn.disabled = true; files.disabled = zipFile.disabled = true;
+      function next() {
+        var d = queue.shift();
+        if (!d) return Promise.resolve();
+        sendBtn.textContent = "Enviando " + (done + 1) + " de " + total + "...";
+        d.error.hidden = true; d.box.style.opacity = "0.55";
+        return d.files.reduce(function (c2, f) { return c2.then(function (acc) { return sendFile(f).then(function (m) { acc.push(m); return acc; }); }); }, Promise.resolve([])).then(function (media) {
+          var item = { format: d.format.value, title: d.title.value, caption: d.caption.value, hashtags: d.hashtags.value, platforms: d.nets.value(),
+            ai_generated: d.ai.checked, revision_of: d.revisionOf || undefined, link: d.link.value.trim() || undefined,
+            options: { story: d.story.checked, caption: d.withCaption.checked, music: d.music.checked, location: d.withLocation.checked },
+            location_id: d.locId.value.trim() || undefined, location_name: d.locName.value.trim() || undefined, audio_name: d.audio.value.trim() || undefined,
+            suggested_at: d.when.value ? new Date(d.when.value).toISOString() : null };
+          if (d.carousel) item.media = media; else { item.kind = media[0].kind; item.media_path = media[0].media_path; item.thumb_path = media[0].thumb_path; }
+          return api("POST", "/admin/creatives", { client_id: id, items: [item] });
+        }).then(function () {
+          done++; pending = pending.filter(function (x) { return x !== d; }); d.box.remove();
+          d.files.forEach(function (f) { if (f.release) f.release(); });
+          return next();
+        }, function (e) { e.draft = d; throw e; });
+      }
+      next().then(function () {
+        toast(total + (total === 1 ? " criativo enviado para a fila do cliente." : " criativos enviados para a fila do cliente.")); loadClient(id);
+      }).catch(function (e) {
+        sending = false; files.disabled = zipFile.disabled = false; refreshDrafts();
+        if (e.status === 401) return fail(e);
+        var d = e.draft;
+        if (d) { d.box.style.opacity = ""; d.error.textContent = "Não foi enviado: " + e.message; d.error.hidden = false; d.box.scrollIntoView({ behavior: "smooth", block: "center" }); }
+        toast((done ? done + (done === 1 ? " criativo enviado. " : " criativos enviados. ") : "") + "Parou em \"" + (d ? d.title.value || "sem título" : "criativo") + "\": " + e.message + " Corrija e envie de novo: o que já foi não é reenviado.", true);
+      });
     });
     var uploadPanel = el("section", { class: "panel", id: "uploadPanel" }, el("h2", { text: "Novos criativos" }),
       el("p", { class: "muted", text: "Vídeos em MP4 ou MOV (H.264, até 50 MB) viram Reel ou Story. Imagens são convertidas para JPEG. Para o feed do Instagram, use proporção entre 4:5 e 1,91:1. No carrossel, todas as mídias seguem a proporção da primeira." }),
-      files, el("label", { class: "check" }, asCarousel, "Juntar os arquivos selecionados em um carrossel (2 a 10 mídias)"), drafts, el("div", null, sendBtn));
+      files, el("label", { class: "check" }, asCarousel, "Juntar os arquivos selecionados em um carrossel (2 a 10 mídias)"),
+      el("div", { class: "upl", id: "zipBox" }, el("span", { class: "label", text: "Envio em lote (ZIP)" }),
+        el("p", { class: "muted", text: "Suba um ZIP com os criativos prontos. Cada imagem ou vídeo solto vira um post; cada subpasta com 2 a 10 mídias vira um carrossel. Legenda: um arquivo .txt com o mesmo nome da mídia (hashtags na última linha), ou uma planilha CSV dentro do ZIP com as colunas arquivo, legenda, hashtags, link, data, hora, formato, redes e titulo. Você confere tudo e escolhe a data e a hora de cada um antes de enviar." }),
+        zipFile,
+        el("div", { style: "display:flex;flex-wrap:wrap;gap:8px" }, el("button", { class: "btn ghost sm", type: "button", text: "Baixar modelo de planilha (CSV)", onclick: function () {
+          var a = el("a", { href: URL.createObjectURL(new Blob([LOTE.csvTemplate()], { type: "text/csv;charset=utf-8" })), download: "modelo-lote-srpost.csv" });
+          document.body.appendChild(a); a.click(); setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+        } })),
+        zipNotes),
+      seqBox, drafts, el("div", null, sendBtn));
     app.appendChild(uploadPanel);
 
     // criativos
