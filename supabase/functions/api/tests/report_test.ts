@@ -102,6 +102,14 @@ Deno.test("relatorio: periodo sem posts, sem metricas e sem musica nao inventa n
   assert(fresh.limits.some((l) => l.includes("Creative Center")), "limites sempre escritos");
 });
 
+Deno.test("relatorio: a foto de uma semana fechada fala da semana, nao dos ultimos dias", () => {
+  const weekEnd = new Date("2026-12-21T03:00:00Z");
+  const stored = R.buildReport(input([post(5, 12, { reach: 300 })], { to: weekEnd, now: new Date("2026-12-21T03:07:00Z"), snapshot: true }));
+  eq(texts(stored).split("\n")[0], "Saíram 1 de 3 posts planejados na semana.", "a foto e lida depois: fala da semana");
+  const live = R.buildReport(input([post(5, 12, { reach: 300 })], { to: weekEnd, now: new Date("2026-12-21T03:07:00Z") }));
+  eq(texts(live).split("\n")[0], "Saíram 1 de 3 posts planejados nos últimos 7 dias.", "sem a marca de foto, continua falando dos ultimos dias");
+});
+
 Deno.test("relatorio: janela de 30 dias e utilitarios", () => {
   const r = R.buildReport(input([post(20, 12, { reach: 100 }), post(40, 12, { reach: 50 })], { days: 30 }));
   eq([r.totals.posts, r.previous.posts, r.cadence.planned], [1, 1, 13], "30 dias: 3 por semana vira 13 no periodo");
