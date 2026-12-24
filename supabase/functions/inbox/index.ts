@@ -268,7 +268,8 @@ async function syncTiktok(account: any) {
 async function tick() {
   const { data: accounts } = await db.from("social_accounts")
     .select("id, client_id, platform, external_id, username, page_id, provider, provider_ref, status")
-    .eq("status", "connected");
+    // Conta simulada (demonstracao) nao tem rede por tras: nao ha comentario para buscar.
+    .eq("status", "connected").eq("simulated", false);
   const out: any[] = [];
   for (const a of accounts ?? []) {
     const run = { social_account_id: a.id, fetched: 0, new_items: 0, auto_replies: 0, error: null as string | null };
