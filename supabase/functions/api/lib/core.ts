@@ -1,6 +1,7 @@
 // Base compartilhada: cliente do banco, respostas HTTP, hash e autenticacao.
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { composeCaption, normalizeOptions, optionColumns } from "./options.ts";
+import { parsePlaceRef } from "./instagram.ts";
 
 export const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
 const SERVICE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
@@ -130,6 +131,28 @@ export async function authKey(req: Request, roles: string[]): Promise<{ id: stri
 }
 
 // ---------- Criativos (usado pelo painel e pela ingestao) ----------
+// Colunas da faixa escolhida. `raw` vem da busca: { id, title, artist } e, se quiser, audio_volume e video_volume (1 a 100).
+// Sem faixa (null, vazio ou sem id), limpa tudo.
+export function audioColumns(raw: unknown, isReel: boolean, label = ""): { audio_id: string | null; audio_title: string | null; audio_artist: string | null; audio_volume: number | null; video_volume: number | null } {
+  const empty = { audio_id: null, audio_title: null, audio_artist: null, audio_volume: null, video_volume: null };
+  if (!raw || typeof raw !== "object") return empty;
+  const a = raw as Record<string, unknown>;
+  const id = str(a.id ?? a.audio_id, 40);
+  if (!id) return empty;
+  if (!/^\d{5,25}$/.test(id)) throw new HttpError(400, "bad_audio", `${label}música inválida. Escolha a faixa pela busca.`);
+  if (!isReel) throw new HttpError(400, "audio_not_reel", `${label}a música da biblioteca do Instagram só entra em Reel (vídeo).`);
+  const vol = (v: unknown, what: string) => {
+    if (v === undefined || v === null || v === "") return null;
+    const n = Number(v);
+    if (!Number.isInteger(n) || n < 1 || n > 100) throw new HttpError(400, "bad_volume", `${label}${what} deve ficar entre 1 e 100.`);
+    return n;
+  };
+  return {
+    audio_id: id, audio_title: str(a.title ?? a.audio_title, 160) || null, audio_artist: str(a.artist ?? a.audio_artist, 120) || null,
+    audio_volume: vol(a.audio_volume ?? a.volume, "o volume da música"), video_volume: vol(a.video_volume, "o volume do vídeo"),
+  };
+}
+
 const VIDEO_EXT = /\.(mp4|mov)(\?|#|$)/i;
 const MAX_CAROUSEL = 10;
 
@@ -189,24 +212,31 @@ export async function createCreatives(clientId: string, rawItems: unknown, sourc
       .filter((p, idx, arr) => (PLATFORMS as readonly string[]).includes(p) && arr.indexOf(p) === idx);
     if (format === "story") platforms = platforms.filter((p) => p !== "tiktok"); // o TikTok nao tem stories
     if (!platforms.length) platforms = ["instagram"];
-    const locationId = str(it.location_id, 40);
-    if (locationId && !/^\d+$/.test(locationId)) throw new HttpError(400, "bad_location", `${label}: location_id deve ser o ID numérico da Página do local.`);
+    // Local: ID numerico da Pagina do local, ou um link do Facebook que traga esse numero.
+    const locationRaw = str(it.location_id ?? it.location_url, 300);
+    const locationId = locationRaw ? (parsePlaceRef(locationRaw)?.id ?? "") : "";
+    if (locationRaw && !locationId) throw new HttpError(400, "bad_location", `${label}: informe o ID numérico da Página do local ou um link do Facebook que traga esse número (facebook.com/profile.php?id=...).`);
+    // Musica de Reel: "audio": { id, title, artist, audio_volume, video_volume } ou os campos soltos audio_id, audio_title...
+    const audio = audioColumns(
+      it.audio && typeof it.audio === "object" ? it.audio : { id: it.audio_id, title: it.audio_title, artist: it.audio_artist, audio_volume: it.audio_volume, video_volume: it.video_volume },
+      format === "reel" && kind === "video", `${label}: `);
     const revisionOf = isUuid(it.revision_of) ? it.revision_of : null;
     if (revisionOf) replaced.push(revisionOf);
     const cover = media[0] ?? single!;
     // Opcoes: aceita "options": { story, caption, music, location } e o campo antigo auto_music.
     // O que a rede nao aceita para este formato fica desligado, sem erro.
-    const wanted = { ...(it.auto_music === true ? { music: true } : {}), ...(it.options && typeof it.options === "object" ? it.options as Record<string, unknown> : {}) };
+    // Faixa escolhida para o Reel ja liga a musica, a menos que as opcoes digam o contrario.
+    const wanted = { ...(it.auto_music === true || audio.audio_id ? { music: true } : {}), ...(it.options && typeof it.options === "object" ? it.options as Record<string, unknown> : {}) };
     const opts = normalizeOptions({
       kind, format, platforms, caption, hashtags, link_url: link || null, location_id: locationId || null, location_name: null,
-      auto_music: false, opt_story: false, opt_caption: true, opt_location: true,
+      auto_music: false, opt_story: false, opt_caption: true, opt_location: true, audio_id: audio.audio_id,
     }, wanted);
     rows.push({
       client_id: clientId, kind, format, media_url: cover.url, media_path: cover.path,
       thumb_url: cover.thumb, media,
       title: str(it.title, 120) || null, caption, hashtags, platforms,
       location_id: locationId || null, location_name: locationId ? (str(it.location_name, 120) || null) : null,
-      audio_name: format === "reel" ? (str(it.audio_name, 80) || null) : null,
+      audio_name: format === "reel" ? (str(it.audio_name, 80) || null) : null, ...audio,
       link_url: link || null, ...optionColumns(opts),
       ai_generated: it.ai_generated === true, suggested_at: suggestedAt, revision_of: revisionOf,
       source, external_ref: str(it.external_ref, 200) || null,

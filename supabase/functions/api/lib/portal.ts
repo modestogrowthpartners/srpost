@@ -4,16 +4,19 @@ import { authorizeUrl } from "./instagram.ts";
 import { uploadPostConfigured } from "./uploadpost.ts";
 import { tiktokDisconnect, tiktokStart } from "./connect.ts";
 import { creativeOptions, normalizeOptions, optionColumns } from "./options.ts";
+import { audioColumns } from "./core.ts";
+import { audioSearch } from "./audio.ts";
+import { reportFor } from "./report.ts";
 
-const CREATIVE_FIELDS = "id, kind, format, media_url, thumb_url, media, title, caption, hashtags, link_url, platforms, location_id, location_name, audio_name, auto_music, opt_story, opt_caption, opt_location, suggested_at, created_at, revision_of";
+const CREATIVE_FIELDS = "id, kind, format, media_url, thumb_url, media, title, caption, hashtags, link_url, platforms, location_id, location_name, audio_name, audio_id, audio_title, audio_artist, auto_music, opt_story, opt_caption, opt_location, suggested_at, created_at, revision_of";
 const POST_FIELDS = `id, platform, status, scheduled_for, published_at, permalink, last_error, is_example,
         post_metrics ( views, reach, likes, comments, saved, shares, total_interactions, avg_watch_time_ms, fetched_at )`;
 
 // Criativo como o portal recebe: com o estado de cada opcao (ligada, permitida, motivo).
 // deno-lint-ignore no-explicit-any
 function withOptions(c: any) {
-  const { location_id, ...rest } = c;
-  return { ...rest, has_location: Boolean(location_id), options: creativeOptions(c) };
+  const { location_id, audio_id, audio_title, audio_artist, ...rest } = c;
+  return { ...rest, has_location: Boolean(location_id), audio: audio_id ? { id: audio_id, title: audio_title, artist: audio_artist } : null, options: creativeOptions(c) };
 }
 
 export async function pacing() {
@@ -108,7 +111,7 @@ async function library(client: ClientRow) {
   return json({ items, totals });
 }
 
-const OPTION_FIELDS = "id, status, kind, format, platforms, caption, hashtags, link_url, location_id, location_name, auto_music, opt_story, opt_caption, opt_location";
+const OPTION_FIELDS = "id, status, kind, format, platforms, caption, hashtags, link_url, location_id, location_name, auto_music, opt_story, opt_caption, opt_location, audio_id, audio_title, audio_artist";
 
 async function pendingCreative(client: ClientRow, id: unknown) {
   if (!isUuid(id)) throw new HttpError(400, "bad_id", "Criativo inválido.");
@@ -122,11 +125,22 @@ async function saveOptions(client: ClientRow, req: Request) {
   const c = await pendingCreative(client, body.creative_id);
   if (!c) throw new HttpError(404, "not_found", "Criativo não encontrado.");
   if (c.status !== "pending") throw new HttpError(409, "already_decided", "Este criativo já foi decidido.");
-  const values = normalizeOptions(c, body.options);
-  const rows = must(await db.from("creatives").update(optionColumns(values))
+  // Musica do Reel: o cliente pode escolher uma faixa da biblioteca do Instagram ("audio": { id, title, artist })
+  // ou tirar a que veio ("audio": null). Escolher uma faixa ja liga a opcao.
+  let source = c, wanted = body.options;
+  const audioPatch: Record<string, unknown> = {};
+  if ("audio" in body) {
+    const audio = audioColumns(body.audio, c.format === "reel" && c.kind === "video");
+    Object.assign(audioPatch, audio);
+    source = { ...c, ...audio, auto_music: audio.audio_id ? c.auto_music : false };
+    if (audio.audio_id) wanted = { music: true, ...(wanted && typeof wanted === "object" ? wanted as Record<string, unknown> : {}) };
+  }
+  const values = normalizeOptions(source, wanted);
+  const rows = must(await db.from("creatives").update({ ...audioPatch, ...optionColumns(values) })
     .eq("id", c.id).eq("client_id", client.id).eq("status", "pending").select(OPTION_FIELDS)) as any[];
   if (!rows?.length) throw new HttpError(409, "already_decided", "Este criativo já foi decidido.");
-  return json({ ok: true, options: creativeOptions(rows[0]) });
+  const r = rows[0];
+  return json({ ok: true, options: creativeOptions(r), audio: r.audio_id ? { id: r.audio_id, title: r.audio_title, artist: r.audio_artist } : null });
 }
 
 async function decide(client: ClientRow, req: Request) {
@@ -172,7 +186,9 @@ async function undo(client: ClientRow, req: Request) {
 
 // ---------- Andamento ----------
 // Motivo em linguagem do cliente; a mensagem original da rede vai em "detail".
-export function friendlyError(code: string | null, raw: string | null): { message: string; detail: string | null } | null {
+// `ctx` diz o que o post levava (musica do Reel, local). Quando a rede recusa justamente isso, a resposta traz
+// `fix`: o portal oferece publicar sem aquele item.
+export function friendlyError(code: string | null, raw: string | null, ctx?: { music?: boolean; location?: boolean }): { message: string; detail: string | null; fix?: "music" | "location" } | null {
   if (!code && !raw) return null;
   const c = code ?? "";
   const has = (...parts: string[]) => parts.some((p) => c === p || c.startsWith(p + "/") || c.endsWith("/" + p));
@@ -183,6 +199,12 @@ export function friendlyError(code: string | null, raw: string | null): { messag
   if (has("2207042") || c === "9" || c === "limite_da_rede") return { message: "A conta atingiu o limite de publicações da rede nas últimas 24 horas.", detail: raw };
   if (has("2207050") || c === "25") return { message: "O Instagram restringiu esta conta. O dono precisa resolver no aplicativo do Instagram.", detail: raw };
   if (c === "network") return { message: "Falha de comunicação com a rede.", detail: raw };
+  if (c === "musica_recusada" || (ctx?.music && /audio|m[uú]sica|music|sound/i.test(raw ?? ""))) {
+    return { message: "O Instagram não aceitou a música escolhida para este Reel. Você pode publicar sem a música.", detail: raw, fix: "music" };
+  }
+  if (c === "local_recusado" || (ctx?.location && /location|localiza|\bplace\b/i.test(raw ?? ""))) {
+    return { message: "O Instagram não aceitou o local marcado neste post. Você pode publicar sem o local.", detail: raw, fix: "location" };
+  }
   if (["timeout", "recusado", "simulado"].includes(c)) return { message: raw ?? "A rede não aceitou este post.", detail: null };
   return { message: "A rede não aceitou este post.", detail: raw };
 }
@@ -193,7 +215,7 @@ async function progress(client: ClientRow) {
   const since = new Date(Date.now() - 48 * 3_600_000).toISOString();
   const [postsRes, accounts, pace] = await Promise.all([
     db.from("posts").select(`id, creative_id, platform, status, scheduled_for, published_at, permalink, attempts, last_error, last_error_code, created_at,
-      creatives!posts_creative_id_fkey ( id, title, caption, kind, format, media_url, thumb_url, story_of )`)
+      creatives!posts_creative_id_fkey ( id, title, caption, kind, format, media_url, thumb_url, story_of, auto_music, audio_id, opt_location, location_id )`)
       .eq("client_id", client.id).eq("is_example", false)
       .or(`status.in.(scheduled,processing,failed),published_at.gte."${since}"`)
       .order("scheduled_for").order("created_at").limit(300),
@@ -240,7 +262,10 @@ async function progress(client: ClientRow) {
       platform: p.platform, placement: isStory(p) ? "story" : "main",
       state: STATE[p.status], scheduled_for: p.scheduled_for, eta: e?.eta ?? null, wait: e?.wait ?? null,
       published_at: p.published_at, permalink: p.permalink, attempts: p.attempts,
-      error: p.status === "published" ? null : friendlyError(p.last_error_code, p.last_error),
+      error: p.status === "published" ? null : friendlyError(p.last_error_code, p.last_error, p.platform === "instagram" ? {
+        music: p.creative.format === "reel" && p.creative.auto_music === true && Boolean(p.creative.audio_id),
+        location: p.creative.format !== "story" && p.creative.opt_location !== false && Boolean(p.creative.location_id),
+      } : undefined),
       can_retry: p.status === "failed",
     };
   });
@@ -248,9 +273,17 @@ async function progress(client: ClientRow) {
 }
 
 // Tentar de novo: o post com falha volta para a fila e sai no proximo horario permitido da conta.
+// Com "without": "music" ou "location", o post volta sem o item que a rede recusou.
 async function retry(client: ClientRow, req: Request) {
   const body = await readJson(req);
   if (!isUuid(body.post_id)) throw new HttpError(400, "bad_id", "Post inválido.");
+  const without = str(body.without, 12);
+  if (without && !["music", "location"].includes(without)) throw new HttpError(400, "bad_without", "Opção inválida.");
+  if (without) {
+    const { data: post } = await db.from("posts").select("creative_id").eq("id", body.post_id).eq("client_id", client.id).eq("status", "failed").eq("is_example", false).maybeSingle();
+    if (!post) throw new HttpError(409, "not_failed", "Só posts com falha podem ser reenviados.");
+    must(await db.from("creatives").update(without === "music" ? { auto_music: false } : { opt_location: false }).eq("id", post.creative_id).eq("client_id", client.id));
+  }
   const rows = must(await db.from("posts").update({
     status: "scheduled", attempts: 0, last_error: null, last_error_code: null, container_id: null, container_created_at: null,
     scheduled_for: new Date().toISOString(),
@@ -286,7 +319,9 @@ export async function portalRoutes(req: Request, path: string): Promise<Response
   if (m === "GET" && path === "/bootstrap") return bootstrap(client);
   if (m === "GET" && path === "/library") return library(client);
   if (m === "GET" && path === "/progress") return progress(client);
+  if (m === "GET" && path === "/report") return json(await reportFor(client.id, new URL(req.url).searchParams));
   if (m === "POST" && path === "/options") return saveOptions(client, req);
+  if (m === "GET" && path === "/audio") { const q = new URL(req.url).searchParams; return json(await audioSearch(client.id, q.get("q"), q.get("type"))); }
   if (m === "POST" && path === "/decide") return decide(client, req);
   if (m === "POST" && path === "/undo") return undo(client, req);
   if (m === "POST" && path === "/retry") return retry(client, req);

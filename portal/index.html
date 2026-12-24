@@ -262,7 +262,18 @@ dialog h2 { font-size: 1.25rem; }
 .quick button:hover { background: var(--sky); }
 textarea { width: 100%; min-height: 96px; padding: 10px 12px; border: 1.5px solid var(--ink); border-radius: 12px; background: var(--bg); resize: vertical; font-size: 1rem; }
 .err { color: var(--error); font-size: 0.85rem; }
-.sheetbtns { display: flex; justify-content: flex-end; gap: 8px; }
+.sheetbtns { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
+/* Musica do Reel: busca na biblioteca do Instagram */
+.msearch { display: flex; gap: 8px; }
+.msearch input { flex: 1; min-width: 0; min-height: 44px; padding: 8px 12px; border: 1.5px solid var(--ink); border-radius: 12px; background: var(--bg); font-size: 1rem; }
+.mlist { display: grid; gap: 6px; max-height: min(46vh, 380px); overflow-y: auto; margin: 0; padding: 0; list-style: none; }
+.mlist li { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border: 1.5px solid var(--line); border-radius: 12px; background: var(--bg); font-size: 0.9rem; }
+.mlist li.is-on { border-color: var(--ink); background: var(--sky); }
+.mlist .mcover { width: 40px; height: 40px; border-radius: 8px; background: var(--ink); object-fit: cover; flex: none; }
+.mlist .mt { flex: 1; min-width: 0; display: grid; }
+.mlist .mt b, .mlist .mt span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mlist .mt span { font-size: 0.8rem; color: var(--muted); }
+.linkbtn { min-height: 28px; padding: 0 4px; border: 0; background: none; color: var(--ink); font-weight: 700; text-decoration: underline; cursor: pointer; }
 
 /* ---------- Visualizacao ampliada do post ---------- */
 dialog#viewer { width: 100%; max-width: 100%; height: 100%; max-height: 100%; margin: 0; padding: 0; border: 0; border-radius: 0; overflow-y: auto; overscroll-behavior: contain; }
@@ -341,6 +352,8 @@ dialog#viewer { width: 100%; max-width: 100%; height: 100%; max-height: 100%; ma
       <button class="tab" role="tab" data-view="posts" aria-selected="false">Posts</button>
       <button class="tab" role="tab" data-view="agente" aria-selected="false">Agente</button>
     </div>
+    <a class="tab" id="inboxLink" href="caixa.html" hidden style="text-decoration:none">Caixa de entrada</a>
+    <a class="tab" id="reportLink" href="relatorio.html" hidden style="text-decoration:none">Relatório</a>
   </div>
 </header>
 <div class="demo" id="demoBar" hidden>Demonstração com dados de exemplo</div>
@@ -406,6 +419,22 @@ dialog#viewer { width: 100%; max-width: 100%; height: 100%; max-height: 100%; ma
     <div class="sheetbtns">
       <button type="button" class="btn ghost" id="sheetCancel">Cancelar</button>
       <button type="submit" class="btn">Enviar pedido</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="music" aria-labelledby="musicTitle">
+  <form method="dialog" id="musicForm">
+    <h2 id="musicTitle">Música do Reel</h2>
+    <p class="muted" id="musicNote"></p>
+    <div class="msearch">
+      <input type="search" id="musicQuery" maxlength="80" autocomplete="off" placeholder="Buscar por música ou artista" aria-label="Buscar música">
+      <button type="submit" class="btn">Buscar</button>
+    </div>
+    <ul class="mlist" id="musicList"></ul>
+    <div class="sheetbtns">
+      <button type="button" class="btn ghost" id="musicRemove" hidden>Tirar a música</button>
+      <button type="button" class="btn ghost" id="musicCancel">Fechar</button>
     </div>
   </form>
 </dialog>
@@ -753,6 +782,8 @@ dialog#viewer { width: 100%; max-width: 100%; height: 100%; max-height: 100%; ma
         "aria-label": o[1] + (st.on ? ": sim" : ": não") + (st.allowed ? "" : ". Indisponível: " + st.reason) },
         el("span", { class: "sw", "aria-hidden": "true" }), el("span", { text: o[1] }), el("small", { text: st.allowed ? (st.note || (st.on ? "Sim" : "Não")) : st.reason }));
       b.addEventListener("click", function () {
+        // Reel sem faixa escolhida: o interruptor de musica abre a busca na biblioteca do Instagram.
+        if (!st.allowed && o[0] === "music" && st.pick) { openMusic(c); return; }
         if (!st.allowed) { toast(o[1] + ": " + st.reason, { ms: 8000 }); return; }
         toggleOption(c, o[0]);
       });
@@ -773,7 +804,11 @@ dialog#viewer { width: 100%; max-width: 100%; height: 100%; max-height: 100%; ma
     var facts = el("div", { class: "facts2" }, el("span", null, "Publica em: ", el("b", { text: where })));
     if (c.location_name && optOn(c, "location")) facts.appendChild(el("span", null, "Local marcado: ", el("b", { text: c.location_name })));
     if (c.audio_name) facts.appendChild(el("span", null, "Nome do áudio: ", el("b", { text: c.audio_name })));
-    if (optOn(c, "music")) facts.appendChild(el("span", { text: "No TikTok, com música automática." }));
+    var mu = c.options && c.options.music;
+    if (mu && mu.pick) {
+      facts.appendChild(el("span", null, "Música do Reel: ", el("b", { text: c.audio ? [c.audio.title, c.audio.artist].filter(Boolean).join(", de ") + (mu.on ? "" : " (desligada)") : "nenhuma escolhida" }), " ",
+        el("button", { class: "linkbtn", type: "button", text: c.audio ? "Trocar" : "Escolher música", onclick: function () { openMusic(c); } })));
+    } else if (optOn(c, "music")) facts.appendChild(el("span", { text: "No TikTok, com música automática." }));
     copy.appendChild(facts);
     // No celular os interruptores sao compactos: os motivos e observacoes ficam listados aqui.
     var notes = el("div", { class: "optnotes" });
@@ -797,6 +832,59 @@ dialog#viewer { width: 100%; max-width: 100%; height: 100%; max-height: 100%; ma
       toast(e.message, { bad: true });
     });
   }
+
+  // ---------- musica do Reel (biblioteca do Instagram) ----------
+  var music = $("music"), musicFor = null, musicAudio = null, musicSeq = 0;
+  function stopPreview() {
+    if (musicAudio) { musicAudio.pause(); musicAudio = null; }
+    Array.prototype.forEach.call(document.querySelectorAll("#musicList [data-play]"), function (b) { b.textContent = "Ouvir"; });
+  }
+  function duration(ms) { if (!ms) return ""; var sec = Math.round(ms / 1000); return Math.floor(sec / 60) + ":" + ("0" + (sec % 60)).slice(-2); }
+  function searchMusic(q) {
+    var list = $("musicList"), seq = ++musicSeq; stopPreview();
+    list.textContent = ""; list.appendChild(el("li", { class: "muted", text: q ? "Buscando..." : "Carregando as músicas em alta..." }));
+    api("GET", "/audio" + (q ? "?q=" + encodeURIComponent(q) : "")).then(function (r) {
+      if (seq !== musicSeq) return;
+      list.textContent = ""; $("musicNote").textContent = (r.trending ? "Em alta agora. " : "") + (r.note || "");
+      if (!r.tracks.length) { list.appendChild(el("li", { class: "muted", text: q ? "Nenhuma música encontrada para \"" + q + "\"." : "O Instagram não devolveu músicas em alta agora. Tente buscar por nome." })); return; }
+      r.tracks.forEach(function (t) {
+        var on = !!(musicFor && musicFor.audio && musicFor.audio.id === t.id), play = null;
+        if (t.preview) {
+          play = el("button", { class: "btn ghost sm", type: "button", text: "Ouvir", "data-play": "1" });
+          play.addEventListener("click", function () {
+            var same = musicAudio && musicAudio.dataset.id === t.id; stopPreview(); if (same) return;
+            musicAudio = new Audio(t.preview); musicAudio.dataset.id = t.id; play.textContent = "Parar"; musicAudio.addEventListener("ended", stopPreview);
+            musicAudio.play().catch(function () { stopPreview(); toast("Não foi possível tocar a prévia desta faixa.", { bad: true }); });
+          });
+        }
+        var use = el("button", { class: "btn sm", type: "button", text: on ? "Escolhida" : "Usar" });
+        use.addEventListener("click", function () { pickMusic({ id: t.id, title: t.title, artist: t.artist }); });
+        list.appendChild(el("li", { class: on ? "is-on" : "" }, t.cover ? el("img", { class: "mcover", src: t.cover, alt: "", loading: "lazy" }) : el("span", { class: "mcover", "aria-hidden": "true" }),
+          el("span", { class: "mt" }, el("b", { text: t.title }), el("span", { text: [t.artist, duration(t.duration_ms)].filter(Boolean).join(" · ") })), play, use));
+      });
+    }).catch(function (e) { if (seq !== musicSeq) return; list.textContent = ""; list.appendChild(el("li", { class: "err", text: e.message })); });
+  }
+  function openMusic(c) {
+    musicFor = c; $("musicQuery").value = ""; $("musicRemove").hidden = !c.audio; $("musicNote").textContent = "";
+    pauseAll();
+    if (music.showModal) music.showModal(); else music.setAttribute("open", "");
+    searchMusic("");
+  }
+  function closeMusic() { stopPreview(); if (music.close) music.close(); else music.removeAttribute("open"); }
+  music.addEventListener("close", function () { stopPreview(); musicSeq++; musicFor = null; if (S.view === "aprovar") playTop(); });
+  // Grava a faixa (ou a retirada) no criativo. Escolher uma faixa ja liga a opcao de musica.
+  function pickMusic(audio) {
+    var c = musicFor; if (!c) return;
+    closeMusic();
+    api("POST", "/options", { creative_id: c.id, audio: audio }).then(function (r) {
+      c.audio = r.audio || null; if (r.options) c.options = r.options;
+      if (S.queue[0] === c) paintOptions(c);
+      toast(audio ? "Música escolhida: " + audio.title + "." : "Música retirada. O Reel sai com o áudio do vídeo.");
+    }).catch(function (e) { toast(e.message, { bad: true }); });
+  }
+  $("musicCancel").addEventListener("click", closeMusic);
+  $("musicRemove").addEventListener("click", function () { pickMusic(null); });
+  $("musicForm").addEventListener("submit", function (ev) { ev.preventDefault(); searchMusic($("musicQuery").value.trim()); });
 
   var mobile = window.matchMedia("(max-width: 859px)");
   function fit() {
@@ -930,7 +1018,7 @@ dialog#viewer { width: 100%; max-width: 100%; height: 100%; max-height: 100%; ma
   });
 
   document.addEventListener("keydown", function (ev) {
-    if (S.view !== "aprovar" || sheet.open || !S.data) return;
+    if (S.view !== "aprovar" || sheet.open || music.open || !S.data) return;
     var tag = (ev.target.tagName || "").toLowerCase();
     if (tag === "input" || tag === "textarea") return;
     if (ev.key === "ArrowRight") { ev.preventDefault(); choose("yes"); }
@@ -1004,10 +1092,13 @@ dialog#viewer { width: 100%; max-width: 100%; height: 100%; max-height: 100%; ma
     });
   }
   document.addEventListener("visibilitychange", function () { if (document.hidden) stopProgress(); else if (S.view === "posts") loadProgress(); });
-  function retryPost(i, btn) {
+  // `without`: "music" ou "location", quando a rede recusou justamente esse item e o cliente quer publicar sem ele.
+  function retryPost(i, btn, without) {
+    var label = btn.textContent;
     btn.disabled = true; btn.textContent = "Enviando de novo...";
-    api("POST", "/retry", { post_id: i.id }).then(function () { toast("O post voltou para a fila e sai no próximo horário livre da conta."); loadProgress(); })
-      .catch(function (e) { btn.disabled = false; btn.textContent = "Tentar de novo"; toast(e.message, { bad: true }); });
+    api("POST", "/retry", { post_id: i.id, without: without || undefined }).then(function () {
+      toast(without === "music" ? "O post voltou para a fila, sem a música." : without === "location" ? "O post voltou para a fila, sem o local." : "O post voltou para a fila e sai no próximo horário livre da conta."); loadProgress();
+    }).catch(function (e) { btn.disabled = false; btn.textContent = label; toast(e.message, { bad: true }); });
   }
   function trackItem(i) {
     var st = TSTATE[i.state] || TSTATE.na_fila, gap = S.progress.pacing.min_gap_minutes;
@@ -1038,7 +1129,13 @@ dialog#viewer { width: 100%; max-width: 100%; height: 100%; max-height: 100%; ma
     if (i.can_retry) {
       var btn = el("button", { class: "btn sm", type: "button", text: "Tentar de novo" });
       btn.addEventListener("click", function () { retryPost(i, btn); });
-      body.appendChild(el("div", { class: "row" }, btn));
+      var acts = el("div", { class: "row" }, btn);
+      if (i.error && i.error.fix) {
+        var alt = el("button", { class: "btn sm ghost", type: "button", text: i.error.fix === "music" ? "Publicar sem a música" : "Publicar sem o local" });
+        alt.addEventListener("click", function () { retryPost(i, alt, i.error.fix); });
+        acts.appendChild(alt);
+      }
+      body.appendChild(acts);
     }
     return el("li", { class: "ti is-" + i.state }, tt, body);
   }
@@ -1282,6 +1379,10 @@ dialog#viewer { width: 100%; max-width: 100%; height: 100%; max-height: 100%; ma
   var fromHash = (location.hash || "").replace(/^#/, "").replace(/^k=/, "");
   if (fromHash.length >= 20) { S.token = fromHash; store(fromHash); history.replaceState(null, "", location.pathname + location.search); }
   else S.token = stored();
+  if (S.token) {
+    var inbox = document.getElementById("inboxLink"); inbox.href = "caixa.html#" + S.token; inbox.hidden = false;
+    var report = document.getElementById("reportLink"); report.href = "relatorio.html#" + S.token; report.hidden = false;
+  }
   if (!API) gate("Portal sem configuração", "O arquivo config.js não informa o endereço da API.", false);
   else if (!S.token) gate("Portal do cliente", "Abra o portal pelo link que o Sr. Post enviou para você. Se preferir, cole o link abaixo.", true);
   else boot();

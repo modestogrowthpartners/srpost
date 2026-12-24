@@ -3,7 +3,8 @@
 // Referencias: developers.facebook.com/docs/instagram-platform/content-publishing e docs.upload-post.com
 export type OptionKey = "story" | "caption" | "music" | "location";
 export const OPTION_KEYS: OptionKey[] = ["story", "caption", "music", "location"];
-export type OptionState = { on: boolean; allowed: boolean; reason: string | null; note: string | null };
+// `pick`: a opcao depende de uma escolha que ainda pode ser feita (hoje, a musica de um Reel do Instagram).
+export type OptionState = { on: boolean; allowed: boolean; reason: string | null; note: string | null; pick?: boolean };
 export type OptionSet = Record<OptionKey, OptionState>;
 export type OptionValues = Record<OptionKey, boolean>;
 
@@ -12,6 +13,7 @@ export type OptionSource = {
   caption: string | null; hashtags: string | null; link_url: string | null;
   location_id: string | null; location_name: string | null;
   auto_music: boolean | null; opt_story: boolean | null; opt_caption: boolean | null; opt_location: boolean | null;
+  audio_id?: string | null; audio_title?: string | null; audio_artist?: string | null;
 };
 
 const join = (parts: (string | null | false)[]) => parts.filter(Boolean).join(" ") || null;
@@ -41,14 +43,30 @@ export function creativeOptions(c: OptionSource): OptionSet {
       story.on && "No story não entra legenda.",
     ]));
 
-  const music = tt && !video
+  // Musica: no Instagram, so em Reel, com uma faixa da biblioteca escolhida (Audio API). No TikTok, so a musica
+  // automatica do provedor em post de foto.
+  const reelIg = ig && video && c.format === "reel";
+  const track = (c.audio_id ?? "").trim();
+  const trackName = [c.audio_title, c.audio_artist].map((v) => (v ?? "").trim()).filter(Boolean).join(", de ");
+  const music: OptionState = reelIg && track
+    ? { ...ok(c.auto_music === true, join([
+      `Música do Reel: ${trackName || "faixa escolhida"}.`,
+      tt && "No TikTok o vídeo sai com o áudio do próprio arquivo.",
+      story.on && "No story não entra música.",
+    ])), pick: true }
+    : reelIg
+    ? { ...off(join([
+      "Nenhuma música escolhida para este Reel. Escolha uma faixa da biblioteca do Instagram ou publique com o áudio do vídeo.",
+      tt && "No TikTok o vídeo sai com o áudio do próprio arquivo.",
+    ])!), pick: true }
+    : tt && !video
     ? ok(c.auto_music === true, join([
       "No TikTok, o provedor adiciona uma música automática às fotos.",
-      ig && "No Instagram a API não escolhe música.",
+      ig && "No Instagram a API só aceita música em Reels.",
     ]))
     : off(join([
       video && "Em vídeo, a música precisa estar no próprio arquivo.",
-      ig && "A API do Instagram não escolhe música da biblioteca.",
+      ig && "A API do Instagram só aceita música em Reels.",
       tt && "A escolha de faixa do TikTok ainda não está disponível no Sr. Post.",
     ]) ?? "Não disponível para este formato.");
 

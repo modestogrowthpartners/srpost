@@ -41,7 +41,7 @@ As regras ficam em um único lugar (`lib/options.ts`) e valem para o portal, o p
 | --- | --- | --- |
 | Subir também no story | Sim. Vira uma publicação extra, depois do post principal, sem legenda, link, local e figurinhas. No carrossel, leva a primeira imagem | Travada: não há story pela API |
 | Com legenda | Sim no feed e no Reel (legenda, link e hashtags). Travada em story: a API não aceita legenda em story | Sim |
-| Com música | Travada: a API não escolhe música da biblioteca | Sim em post de foto ou carrossel (música automática do provedor). Travada em vídeo |
+| Com música | Sim em Reel, com uma faixa da biblioteca do Instagram escolhida no painel ou no portal (Audio API da Meta). Travada em foto, carrossel e story: a API só aceita música em Reels | Sim em post de foto ou carrossel (música automática do provedor). Em vídeo, sai o áudio do próprio arquivo |
 | Com localização | Sim no feed e no Reel, quando o criativo tem `location_id`. Travada em story | Travada: exige ID de local do TikTok e um seletor que o Sr. Post ainda não tem |
 
 O link do criativo vai no fim da legenda, como texto. Com a legenda desligada, o link também não vai.
@@ -57,21 +57,21 @@ Por dentro, o story extra é um criativo filho (`creatives.story_of`) criado na 
 | Reels / vídeo | Sim | Sim |
 | Stories | Sim, foto ou vídeo, sem legenda | Não existe |
 | Legenda e hashtags | Sim (2.200 caracteres, 30 hashtags) | Sim |
-| Localização | Sim, pelo `location_id` (ID da Página do Facebook do local). Não vale para stories | A VERIFICAR: o provedor tem `tiktok_location_id`, mas exige um recurso extra na conexão. Não implementado |
-| Busca de local por nome | A VERIFICAR: a busca de Páginas da Meta devolveu "Authorization Error" para este app (depende do recurso Page Public Metadata Access). Hoje o ID é informado à mão no painel | Não se aplica |
+| Localização | Sim, pelo `location_id` (ID da Página do Facebook do local). O painel aceita o ID ou o link da Página. Não vale para stories | A VERIFICAR: o provedor tem `tiktok_location_id`, mas exige um recurso extra na conexão. Não implementado |
+| Busca de local por nome | Depende do recurso Page Public Metadata Access da Meta (App Review). Sem ele, o painel aceita o ID ou um link que traga o número da Página (`facebook.com/profile.php?id=...`); link só com o nome da Página é recusado com a orientação de onde achar o ID | Não se aplica |
 | Marcar conteúdo gerado por IA | Sim (`is_ai_generated`) | Sim (`is_aigc`) |
 
 ### Música
 
 | Caso | Situação |
 | --- | --- |
-| Instagram: escolher música da biblioteca no Reel ou no feed | **A VERIFICAR.** A documentação da API de publicação não tem parâmetro para escolher faixa da biblioteca. Ela diz que a marcação de música só existe para áudio original |
-| Instagram: nome do áudio do Reel | Implementado (`audio_name`). Só renomeia o áudio original, uma única vez |
-| Instagram: música em stories | **A VERIFICAR.** Não encontrei na documentação suporte a figurinha de música pela API |
+| Instagram: escolher música da biblioteca no Reel | Implementado. A busca usa `GET /ig_audio` com a conta do cliente (sem busca, devolve as faixas em alta) e a faixa vai em `audio_configuration` no contêiner `REELS`, com volume da música e do vídeo de 1 a 100. Só aparecem as faixas que a Meta libera para aplicativos. Exige Facebook Login. Busca testada com a conta real em 15/11/2026; a publicação com faixa ainda não foi testada em conta real |
+| Instagram: nome do áudio do Reel | Implementado (`audio_name`). Só renomeia o áudio original, uma única vez, e não vale quando há faixa da biblioteca |
+| Instagram: música em foto, carrossel e stories | Não existe pela API. A opção aparece travada, com o motivo |
 | TikTok: música automática em post de fotos | Implementado (`auto_add_music` do provedor). O TikTok escolhe a faixa |
 | TikTok: escolher faixa no vídeo | **A VERIFICAR.** O provedor aceita `tiktok_music_id` da Biblioteca Comercial de Música, mas exige o recurso "music" na conexão. Não implementado |
 
-Enquanto isso, o caminho seguro para ter música é já entregar o vídeo com o áudio final embutido, respeitando os direitos de uso.
+Como funciona no produto: o time escolhe a faixa ao subir o vídeo ou na lista de criativos da fila; o cliente pode escolher, trocar, desligar ou tirar a faixa no portal, pelo interruptor Música. Se a rede recusar a faixa na publicação, o post falha com o código `musica_recusada` e o portal oferece **Publicar sem a música**. O mesmo vale para o local (`local_recusado`, **Publicar sem o local**). Para conta simulada (demonstração), a busca devolve faixas de exemplo.
 
 ## Segurança
 
@@ -142,9 +142,61 @@ curl -X POST "https://qmmhqhebxynycjxqxber.supabase.co/functions/v1/api/ingest/c
 - `format`: `reel` (vídeo), `feed` (imagem ou carrossel) ou `story`. Sem `format`, vídeo vira Reel e imagem vira post no feed.
 - `media`: lista de 2 a 10 itens para carrossel. Sem `media`, use `media_url` ou `media_path` no próprio item.
 - `platforms`: redes de destino. Sem esse campo, vale o padrão do agente do cliente. Story nunca vai para o TikTok.
-- `location_id`: ID numérico da Página do Facebook do local (só Instagram). `audio_name`: nome do áudio original do Reel. `auto_music`: música automática do TikTok em posts de foto.
+- `location_id`: ID numérico da Página do Facebook do local, ou um link do Facebook que traga esse número (só Instagram). `audio`: faixa da biblioteca do Instagram para o Reel, no formato `{ "id": "...", "title": "...", "artist": "...", "audio_volume": 80, "video_volume": 50 }` (o `id` vem da busca do painel; só vale para Reel). `audio_name`: nome do áudio original do Reel. `auto_music`: música automática do TikTok em posts de foto.
 - `external_ref` evita duplicar o mesmo criativo se o fluxo rodar duas vezes.
 - As mídias precisam ser https e continuar públicas até a publicação. Para hospedar no Supabase, peça uma URL de upload em `POST /ingest/upload-url` (`client_slug`, `filename`, `content_type`), envie o arquivo com `PUT` na `signed_url` e use o `path` retornado como `media_path`.
+
+## Envio em lote (ZIP)
+
+No painel, na página do cliente, o bloco **Novos criativos > Envio em lote (ZIP)** recebe um ZIP com os criativos prontos. O ZIP é aberto no próprio navegador (`portal/lote.js`, sem biblioteca e sem servidor): nada é enviado até o time conferir a lista e clicar em enviar.
+
+| No ZIP | Vira |
+| --- | --- |
+| Imagem solta (JPG, PNG, WEBP) | Post no feed (ou story, se o time trocar o formato) |
+| Vídeo solto (MP4, MOV) | Reel (ou story) |
+| Subpasta com 2 a 10 mídias | Carrossel, na ordem dos nomes. Acima de 10, entram as 10 primeiras, com aviso |
+| `nome.txt` ao lado de `nome.jpg` | Legenda daquele criativo. Se as últimas linhas só tiverem hashtags, elas vão para o campo de hashtags |
+| `legenda.txt` dentro da subpasta | Legenda do carrossel |
+| Uma planilha `.csv` | Legenda, hashtags, link, data, hora, formato, redes e título de cada criativo |
+
+Regras da planilha:
+
+- Colunas aceitas: `arquivo`, `legenda`, `hashtags`, `link`, `data`, `hora`, `formato`, `redes`, `titulo`, `story`, `local_id`, `local`, `ia`. Só `arquivo` é obrigatória. O painel tem um botão que baixa o modelo.
+- `arquivo` é o nome da mídia, com ou sem extensão, ou o nome da subpasta do carrossel. Acento, maiúscula, espaço e hífen não atrapalham a comparação.
+- Separador ponto e vírgula ou vírgula, em UTF-8 ou no formato que o Excel salva.
+- `data` em `28/12/2026` ou `2026-12-28`; `hora` em `18:30` ou `18h30`. Data sem hora usa o primeiro horário do agente. O horário é o do computador de quem envia.
+- `formato`: `feed`, `reel` ou `story`. `redes`: `instagram`, `tiktok` ou `ambos`.
+- Com planilha, a ordem das linhas vira a ordem dos criativos. O que não está na planilha vem depois, por nome.
+- Quando a planilha não traz legenda para um criativo, vale o `.txt` dele.
+
+**Agendar em sequência** distribui os criativos da lista pelos horários informados, um em cada horário, dia após dia, e pode preencher só os que ficaram sem data. Cada criativo continua com o próprio campo de data e hora.
+
+No envio, cada criativo vai em uma chamada, na ordem da lista, direto para a fila de aprovação do cliente, com a data escolhida em `suggested_at`. Se um falhar, os anteriores já estão na fila, o motivo aparece no próprio criativo e os demais continuam na tela para corrigir e reenviar, sem duplicar. Depois que o cliente aprova, o post sai na data escolhida; se ela já tiver passado, sai no próximo horário livre do agente.
+
+Limites: 100 criativos por ZIP, 50 MB por mídia, ZIP sem senha.
+
+Testes: `node portal/tests/lote.test.mjs` (leitor de ZIP, planilha, datas e agenda).
+
+## Relatório de tendências
+
+Página `portal/relatorio.html`. O cliente abre pelo botão **Relatório** do portal; o time abre pelo botão **Relatório** na página do cliente, no painel. Não usa IA: cada frase de recomendação sai de uma regra fixa e traz o número que a sustenta (`lib/report.ts`).
+
+| Bloco | De onde vem |
+| --- | --- |
+| O que fazer agora | Regras sobre os números do período: frequência combinada, fila parada, falhas, variação do alcance, formato e horário que renderam mais, hashtags, músicas em alta e caixa de entrada |
+| Números do período | Posts publicados, alcance, interações e engajamento, comparados com o período anterior de mesmo tamanho |
+| Alcance médio por formato | Reels, carrosséis, fotos e stories, pela média de contas alcançadas por post |
+| Horários que renderam mais | Dia da semana e hora, no fuso do cliente. Stories ficam de fora |
+| Posts com mais alcance | Os cinco primeiros do feed, com link |
+| Hashtags usadas no período | Alcance médio dos posts em que cada uma apareceu |
+| Músicas em alta no Instagram | `GET /ig_audio` sem busca, com a conta do cliente |
+| Fila e caixa de entrada | Criativos esperando aprovação, aprovados, falhas, comentários e mensagens |
+
+Períodos: últimos 7 ou 30 dias, calculados na hora. A cada semana completa (segunda a domingo, no fuso do cliente) o publicador guarda uma foto na tabela `reports`; o histórico aparece no seletor **Semanas guardadas**. A página tem botão de imprimir ou salvar em PDF.
+
+O que fica de fora, e o relatório diz isso na própria tela: tendências do TikTok (o Creative Center não tem API pública), hashtags em alta e perfis de referência do Instagram (dependem do recurso Instagram Public Content Access, que passa por App Review) e envio por e-mail (não há provedor de e-mail configurado).
+
+Rotas: `GET /portal/report` e `GET /admin/clients/{id}/report`, com `?days=7`, `?days=30` ou `?week=<início da semana em ISO>`.
 
 ## Tentativas de publicação e reconexão
 
@@ -161,6 +213,7 @@ Como o worker trata cada falha:
 | Falha temporária da Meta ou de rede | Nova tentativa em 2 minutos, até 5 tentativas |
 | Limite diário de publicações (9/2207042) | Nova tentativa em 6 horas |
 | Conta do Instagram restrita (25/2207050) | Falha definitiva: o dono da conta precisa resolver no aplicativo |
+| A rede recusou a música do Reel ou o local do post | Falha definitiva com código próprio (`musica_recusada`, `local_recusado`). O portal oferece publicar sem aquele item, sem refazer a aprovação |
 
 As novas tentativas são agendadas 5 segundos antes do ciclo desejado do cron (que roda a cada minuto), para não perder a rodada por segundos. Uma trava no banco impede duas execuções do publicador ao mesmo tempo.
 

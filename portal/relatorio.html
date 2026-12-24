@@ -1,0 +1,300 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Sr. Post | Relatório</title>
+<meta name="robots" content="noindex, nofollow">
+<meta name="referrer" content="no-referrer">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@500;600;700&family=Space+Mono:wght@400;700&display=swap">
+<style>
+/* Relatorio de tendencias: leitura de cima para baixo. Primeiro o que fazer, depois os numeros que sustentam.
+   Mesma identidade do portal. Cliente abre com o link dele (#token); o time abre com ?time=1&cliente=<id>. */
+:root {
+  color-scheme: light;
+  --bg: #F4F7FA; --soft: #E4E9EF; --card: #FFFFFF; --ink: #0B0F14; --muted: #4E5B6B; --line: #B5C0CD;
+  --blue: #668EC2; --sky: #DCE6F2; --butter: #FFA070; --butter-soft: #FFE3D3; --approve: #13243B;
+  --error: #B3361F; --error-soft: #F7DDD6;
+  --display: "Chakra Petch", "Arial Narrow", "Helvetica Neue", Arial, sans-serif;
+  --body: "Space Mono", ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+}
+*, *::before, *::after { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; background: var(--bg); color: var(--ink); font-family: var(--body); font-size: 0.9rem; line-height: 1.5; }
+h1, h2, h3, p, ul, ol { margin: 0; }
+ul, ol { padding: 0; list-style: none; }
+h1, h2, h3 { font-family: var(--display); font-weight: 700; letter-spacing: -0.015em; line-height: 1.15; }
+h1 { font-size: 1.5rem; } h2 { font-size: 1.15rem; }
+button, select { font: inherit; color: inherit; }
+button { cursor: pointer; }
+a { color: inherit; }
+:focus-visible { outline: 3px solid var(--blue); outline-offset: 2px; border-radius: 6px; }
+.wrap { width: 100%; max-width: 920px; margin-inline: auto; padding-inline: max(16px, env(safe-area-inset-left, 0px)); }
+.top { border-bottom: 1.5px solid var(--ink); background: var(--bg); position: sticky; top: 0; z-index: 10; }
+.top .wrap { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; min-height: 54px; padding-block: 8px; }
+.brand { display: flex; align-items: baseline; gap: 10px; min-width: 0; }
+.brand b { font-family: var(--display); font-size: 1.15rem; white-space: nowrap; }
+.brand span { font-size: 0.8rem; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.nav { display: flex; flex-wrap: wrap; gap: 6px; }
+main { padding-block: 22px 64px; display: grid; gap: 16px; }
+.label { font-family: var(--display); font-weight: 600; font-size: 0.72rem; letter-spacing: 0.09em; text-transform: uppercase; color: var(--muted); }
+.muted { color: var(--muted); }
+.panel { display: grid; gap: 12px; padding: 16px; border: 1.5px solid var(--ink); border-radius: 16px; background: var(--card); min-width: 0; }
+.head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
+.btn { display: inline-flex; align-items: center; justify-content: center; min-height: 38px; padding: 0 14px; border: 2px solid var(--ink); border-radius: 999px; background: var(--ink); color: #FFF; font-weight: 700; font-size: 0.82rem; text-decoration: none; white-space: nowrap; }
+.btn:hover { background: var(--approve); }
+.btn.ghost { background: var(--card); color: var(--ink); }
+.btn.ghost:hover { background: var(--soft); }
+.btn.sm { min-height: 32px; padding: 0 12px; font-size: 0.78rem; }
+.seg { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.seg button { min-height: 34px; padding: 0 14px; border: 1.5px solid var(--ink); border-radius: 999px; background: var(--card); font-family: var(--display); font-weight: 600; font-size: 0.82rem; }
+.seg button[aria-pressed="true"] { background: var(--ink); color: #FFF; }
+select { min-height: 34px; padding: 0 10px; border: 1.5px solid var(--ink); border-radius: 999px; background: var(--card); font-size: 0.8rem; max-width: 100%; }
+/* O que fazer: cada linha tem um marcador com texto, nunca so a cor */
+.todo { display: grid; gap: 8px; }
+.todo li { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 10px; align-items: start; padding: 10px 12px; border: 1.5px solid var(--line); border-radius: 12px; background: var(--bg); }
+.tag { display: inline-flex; align-items: center; justify-content: center; min-width: 74px; min-height: 22px; padding: 0 8px; border: 1.5px solid var(--ink); border-radius: 999px; font-family: var(--display); font-weight: 600; font-size: 0.7rem; letter-spacing: 0.04em; text-transform: uppercase; background: var(--soft); white-space: nowrap; }
+.tag.alerta { background: var(--error-soft); color: var(--error); border-color: var(--error); }
+.tag.acao { background: var(--butter); }
+.tag.ok { background: var(--approve); color: #FFF; }
+/* Numeros do periodo */
+.stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 10px; }
+.stat { display: grid; gap: 2px; padding: 12px 14px; border: 1.5px solid var(--ink); border-radius: 12px; background: var(--card); min-width: 0; }
+.stat b { font-family: var(--display); font-size: 1.7rem; line-height: 1.1; overflow-wrap: anywhere; }
+.stat small { font-size: 0.76rem; color: var(--muted); }
+/* Barras: uma serie so, uma cor so. O valor fica escrito ao lado, na cor do texto. */
+.bars { display: grid; gap: 10px; }
+.bar { display: grid; grid-template-columns: minmax(96px, 150px) minmax(0, 1fr) auto; gap: 10px; align-items: center; }
+.bar .track { height: 14px; border-radius: 4px; background: var(--soft); overflow: hidden; }
+.bar .fill { display: block; height: 100%; min-width: 2px; border-radius: 0 4px 4px 0; background: var(--blue); }
+.bar .val { font-weight: 700; white-space: nowrap; text-align: right; }
+.bar .sub { grid-column: 2 / -1; font-size: 0.76rem; color: var(--muted); margin-top: -6px; }
+.rows { display: grid; gap: 8px; }
+.row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 10px; align-items: center; padding: 10px 12px; border: 1.5px solid var(--line); border-radius: 12px; background: var(--bg); }
+.row .rank { font-family: var(--display); font-weight: 700; width: 22px; text-align: center; }
+.row .thumb { width: 44px; aspect-ratio: 4 / 5; border-radius: 8px; object-fit: cover; background: var(--ink); display: block; }
+.row .main { display: grid; gap: 1px; min-width: 0; }
+.row .main b { overflow-wrap: anywhere; }
+.row .main span { font-size: 0.78rem; color: var(--muted); }
+.row .side { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 6px; text-align: right; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.chip { display: inline-flex; align-items: baseline; gap: 6px; min-height: 28px; padding: 3px 10px; border: 1.5px solid var(--ink); border-radius: 999px; background: var(--card); font-size: 0.8rem; }
+.chip small { color: var(--muted); }
+.two { display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); }
+.notice { padding: 10px 14px; border: 1.5px solid var(--ink); border-radius: 12px; background: var(--sky); font-size: 0.85rem; overflow-wrap: anywhere; }
+.notice.bad { background: var(--error-soft); border-color: var(--error); }
+details summary { cursor: pointer; font-family: var(--display); font-weight: 600; }
+details ul { display: grid; gap: 4px; padding-top: 8px; font-size: 0.82rem; color: var(--muted); }
+details li::before { content: "· "; }
+.gate { min-height: 60vh; display: grid; place-content: center; gap: 12px; justify-items: center; text-align: center; }
+@media (max-width: 520px) { .bar { grid-template-columns: minmax(0, 1fr) auto; } .bar .track { grid-column: 1 / -1; order: 3; } .bar .sub { grid-column: 1 / -1; order: 4; margin-top: 0; } }
+@media print {
+  .top, .controls, .noprint { display: none !important; }
+  body { background: #FFF; font-size: 10pt; }
+  main { padding-block: 0; gap: 10px; }
+  .panel { break-inside: avoid; border-width: 1px; }
+  .row, .todo li, .stat { break-inside: avoid; }
+}
+</style>
+</head>
+<body>
+<header class="top"><div class="wrap">
+  <div class="brand"><b>Sr. Post</b><span id="who">Relatório</span></div>
+  <nav class="nav" id="nav"></nav>
+</div></header>
+<main class="wrap" id="app"><p class="muted">Carregando o relatório...</p></main>
+
+<script src="config.js"></script>
+<script>
+(function () {
+  "use strict";
+  var API = (window.SRPOST && window.SRPOST.api) || "", app = document.getElementById("app");
+  var qs = new URLSearchParams(location.search), TEAM = qs.get("time") === "1", CLIENT = qs.get("cliente") || "";
+  var S = { key: "", token: "", days: 7, week: "", data: null, player: null };
+
+  function el(tag, attrs) {
+    var n = document.createElement(tag), i, k;
+    if (attrs) for (k in attrs) {
+      if (attrs[k] == null || attrs[k] === false) continue;
+      if (k === "class") n.className = attrs[k];
+      else if (k === "text") n.textContent = attrs[k];
+      else if (k.slice(0, 2) === "on") n.addEventListener(k.slice(2), attrs[k]);
+      else if (k in n && k !== "list") { try { n[k] = attrs[k]; } catch (e) { n.setAttribute(k, attrs[k]); } }
+      else n.setAttribute(k, attrs[k]);
+    }
+    for (i = 2; i < arguments.length; i++) { var c = arguments[i]; if (c == null || c === false) continue; n.appendChild(typeof c === "string" ? document.createTextNode(c) : c); }
+    return n;
+  }
+  var nf = new Intl.NumberFormat("pt-BR");
+  function n(v) { return v == null ? "0" : nf.format(Math.round(v)); }
+  function tz() { return (S.data && S.data.report.client.timezone) || "America/Sao_Paulo"; }
+  function day(iso) { return new Intl.DateTimeFormat("pt-BR", { timeZone: tz(), day: "2-digit", month: "2-digit" }).format(new Date(iso)); }
+  function dayTime(iso) { return new Intl.DateTimeFormat("pt-BR", { timeZone: tz(), weekday: "short", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }).format(new Date(iso)).replace(".", ""); }
+  function duration(ms) { if (!ms) return ""; var sec = Math.round(ms / 1000); return Math.floor(sec / 60) + ":" + ("0" + (sec % 60)).slice(-2); }
+  var NET = { instagram: "Instagram", tiktok: "TikTok" };
+  var TAG = { alerta: "Atenção", acao: "Fazer", ok: "Em dia", info: "Saber" };
+
+  function gate(title, text, link) {
+    app.textContent = "";
+    app.appendChild(el("section", { class: "gate" }, el("h1", { text: title }), el("p", { class: "muted", text: text }), link ? el("a", { class: "btn", href: link[0], text: link[1] }) : null));
+  }
+  function load() {
+    var path = (TEAM ? "/admin/clients/" + CLIENT + "/report" : "/portal/report") + (S.week ? "?week=" + encodeURIComponent(S.week) : "?days=" + S.days);
+    var headers = TEAM ? { "x-admin-key": S.key } : { "x-portal-token": S.token };
+    if (S.data) app.style.opacity = "0.55";
+    fetch(API + path, { headers: headers }).then(function (r) {
+      return r.json().catch(function () { return {}; }).then(function (j) { if (!r.ok) { var e = new Error(j.message || "Erro " + r.status); e.status = r.status; throw e; } return j; });
+    }, function () { throw new Error("Sem conexão. Verifique a internet e tente de novo."); }).then(function (d) {
+      app.style.opacity = ""; S.data = d; render();
+    }).catch(function (e) {
+      app.style.opacity = "";
+      if (e.status === 401) return gate(TEAM ? "Entre no painel do time" : "Link de acesso inválido", TEAM ? "A chave do painel não está salva neste navegador." : "Abra o relatório pelo link que o Sr. Post enviou para você.", TEAM ? ["admin.html", "Abrir o painel"] : null);
+      if (!S.data) return gate("Não foi possível abrir o relatório", e.message, null);
+      var old = document.getElementById("loadError"); if (old) old.remove();
+      app.insertBefore(el("div", { class: "notice bad", id: "loadError", text: e.message }), app.firstChild);
+    });
+  }
+
+  function delta(pct, days) {
+    if (pct == null) return "sem base de comparação";
+    if (pct >= 5) return "▲ " + pct + "% contra os " + days + " dias anteriores";
+    if (pct <= -5) return "▼ " + Math.abs(pct) + "% contra os " + days + " dias anteriores";
+    return "= estável contra os " + days + " dias anteriores";
+  }
+  function stat(label, value, sub) { return el("div", { class: "stat" }, el("span", { class: "label", text: label }), el("b", { text: value }), sub ? el("small", { text: sub }) : null); }
+  function panel(title, hint) {
+    var p = el("section", { class: "panel" }, el("div", null, el("h2", { text: title }), hint ? el("p", { class: "muted", text: hint }) : null));
+    for (var i = 2; i < arguments.length; i++) if (arguments[i]) p.appendChild(arguments[i]);
+    return p;
+  }
+  function stopPlayer() { if (S.player) { S.player.pause(); S.player = null; } Array.prototype.forEach.call(document.querySelectorAll("[data-play]"), function (b) { b.textContent = "Ouvir"; }); }
+
+  function render() {
+    var r = S.data.report, hist = S.data.history || [], d = r.period.days;
+    stopPlayer(); app.textContent = "";
+    document.getElementById("who").textContent = "Relatório · " + r.client.name;
+    document.title = "Sr. Post | Relatório de " + r.client.name;
+
+    // cabecalho: periodo e semanas guardadas
+    var seg = el("div", { class: "seg controls" });
+    [[7, "Últimos 7 dias"], [30, "Últimos 30 dias"]].forEach(function (o) {
+      seg.appendChild(el("button", { type: "button", "aria-pressed": String(!S.week && S.days === o[0]), text: o[1], onclick: function () { S.days = o[0]; S.week = ""; load(); } }));
+    });
+    if (hist.length) {
+      var sel = el("select", { "aria-label": "Semanas guardadas" }, el("option", { value: "", text: "Semanas guardadas (" + hist.length + ")" }));
+      hist.forEach(function (h) {
+        var end = new Date(new Date(h.week).getTime() + (h.days - 1) * 86400000).toISOString();
+        sel.appendChild(el("option", { value: h.week, text: "Semana de " + day(h.week) + " a " + day(end) + " · " + h.posts + (h.posts === 1 ? " post" : " posts") }));
+      });
+      sel.value = S.week; sel.addEventListener("change", function () { S.week = sel.value; load(); });
+      seg.appendChild(sel);
+    }
+    seg.appendChild(el("button", { type: "button", "aria-pressed": "false", text: "Imprimir ou salvar em PDF", onclick: function () { window.print(); } }));
+    var lastDay = new Date(new Date(r.period.to).getTime() - 1).toISOString();
+    app.appendChild(el("div", { class: "head" },
+      el("div", null, el("h1", { text: S.data.stored ? "Relatório da semana" : "Relatório de tendências" }),
+        el("p", { class: "muted", text: "De " + day(r.period.from) + " a " + day(lastDay) + " (" + d + " dias)" + (r.client.is_demo ? " · cliente de demonstração" : "") + " · gerado " + dayTime(r.generated_at) })),
+      seg));
+
+    // 1. o que fazer
+    var order = { alerta: 0, acao: 1, ok: 2, info: 3 };
+    var todo = el("ul", { class: "todo", id: "insights" });
+    r.insights.slice().sort(function (a, b) { return (order[a.kind] || 0) - (order[b.kind] || 0); }).forEach(function (i) {
+      todo.appendChild(el("li", null, el("span", { class: "tag " + i.kind, text: TAG[i.kind] || "Saber" }), el("span", { text: i.text })));
+    });
+    if (!r.insights.length) todo.appendChild(el("li", null, el("span", { class: "tag", text: "Saber" }), el("span", { text: "Ainda não há dados suficientes neste período." })));
+    app.appendChild(panel("O que fazer agora", "Cada frase vem de um número do período. Nada aqui é estimativa.", todo));
+
+    // 2. numeros do periodo
+    var t = r.totals, stats = el("div", { class: "stats", id: "stats" });
+    stats.appendChild(stat("Posts publicados", n(t.posts), r.cadence.planned != null ? r.cadence.published + " de " + r.cadence.planned + " planejados" : delta(r.change.posts, d)));
+    stats.appendChild(stat("Alcance", n(t.reach), delta(r.change.reach, d)));
+    stats.appendChild(stat("Interações", n(t.interactions), delta(r.change.interactions, d)));
+    stats.appendChild(stat("Engajamento", t.engagement_rate == null ? "sem dado" : String(t.engagement_rate).replace(".", ",") + "%", "interações divididas pelo alcance"));
+    var netLine = (r.networks || []).map(function (x) { return x.label + ": " + x.posts + (x.posts === 1 ? " post, " : " posts, ") + n(x.reach) + " de alcance"; }).join(" · ");
+    app.appendChild(panel("Números do período", netLine || "Nenhum post publicado no período.", stats,
+      t.posts ? el("p", { class: "muted", text: n(t.likes) + " curtidas · " + n(t.comments) + " comentários · " + n(t.saved) + " salvamentos · " + n(t.shares) + " compartilhamentos" }) : null));
+
+    // 3. formatos e horarios
+    var fmts = r.formats.filter(function (f) { return f.reach_avg != null; }), max = fmts.reduce(function (m, f) { return Math.max(m, f.reach_avg); }, 0);
+    var bars = el("div", { class: "bars", id: "formats", role: "list" });
+    fmts.forEach(function (f) {
+      var detail = f.posts + (f.posts === 1 ? " post" : " posts") + " · " + n(f.interactions_avg) + " interações em média" + (f.engagement_rate != null ? " · engajamento de " + String(f.engagement_rate).replace(".", ",") + "%" : "");
+      bars.appendChild(el("div", { class: "bar", role: "listitem", title: f.label + ": alcance médio de " + n(f.reach_avg) + " por post. " + detail },
+        el("span", { text: f.label }), el("span", { class: "track", "aria-hidden": "true" }, el("span", { class: "fill", style: "width:" + (max ? Math.max(1, Math.round((f.reach_avg / max) * 100)) : 0) + "%" })),
+        el("span", { class: "val", text: n(f.reach_avg) }), el("span", { class: "sub", text: detail })));
+    });
+    var timesBox = el("ol", { class: "rows", id: "times" });
+    r.best_times.forEach(function (s, i) {
+      timesBox.appendChild(el("li", { class: "row" }, el("span", { class: "rank", text: String(i + 1) }),
+        el("span", { class: "main" }, el("b", { text: s.weekday_label + " às " + s.hour + "h" }), el("span", { text: s.posts + (s.posts === 1 ? " post" : " posts") + " neste horário" })),
+        el("span", { class: "side" }, el("b", { text: n(s.reach_avg) }), el("span", { class: "muted", text: "de alcance médio" }))));
+    });
+    app.appendChild(el("div", { class: "two" },
+      panel("Alcance médio por formato", "Contas alcançadas por post, em média.", fmts.length ? bars : el("p", { class: "muted", text: "Sem posts com métricas no período." })),
+      panel("Horários que renderam mais", "No fuso do cliente. Stories ficam de fora.", r.best_times.length ? timesBox : el("p", { class: "muted", text: "Sem posts com métricas no período." }))));
+
+    // 4. posts com mais alcance
+    var tops = el("ol", { class: "rows", id: "tops" });
+    r.top_posts.forEach(function (p, i) {
+      tops.appendChild(el("li", { class: "row" },
+        p.thumb ? el("img", { class: "thumb", src: p.thumb, alt: "", loading: "lazy" }) : el("span", { class: "rank", text: String(i + 1) }),
+        el("span", { class: "main" }, el("b", { text: p.title }), el("span", { text: p.format_label + " · " + (NET[p.platform] || p.platform) + " · " + dayTime(p.published_at) })),
+        el("span", { class: "side" }, el("b", { text: n(p.reach) }), el("span", { class: "muted", text: "alcance · " + n(p.interactions) + " interações" }),
+          p.permalink ? el("a", { class: "btn ghost sm noprint", href: p.permalink, target: "_blank", rel: "noopener", text: "Abrir" }) : null)));
+    });
+    app.appendChild(panel("Posts com mais alcance", null, r.top_posts.length ? tops : el("p", { class: "muted", text: "Sem posts com métricas no período." })));
+
+    // 5. hashtags e musicas
+    var chips = el("div", { class: "chips", id: "hashtags" });
+    r.hashtags.forEach(function (h) { chips.appendChild(el("span", { class: "chip" }, el("b", { text: h.tag }), el("small", { text: (h.reach_avg != null ? n(h.reach_avg) + " de alcance médio · " : "") + h.posts + (h.posts === 1 ? " post" : " posts") }))); });
+    var music = el("ol", { class: "rows", id: "music" });
+    (r.music.tracks || []).forEach(function (m, i) {
+      var play = m.preview ? el("button", { class: "btn ghost sm noprint", type: "button", text: "Ouvir", "data-play": "1" }) : null;
+      if (play) play.addEventListener("click", function () {
+        var same = S.player && S.player.dataset.id === m.id; stopPlayer(); if (same) return;
+        S.player = new Audio(m.preview); S.player.dataset.id = m.id; play.textContent = "Parar"; S.player.addEventListener("ended", stopPlayer); S.player.play().catch(stopPlayer);
+      });
+      music.appendChild(el("li", { class: "row" }, el("span", { class: "rank", text: String(i + 1) }),
+        el("span", { class: "main" }, el("b", { text: m.title }), el("span", { text: [m.artist, duration(m.duration_ms)].filter(Boolean).join(" · ") })), el("span", { class: "side" }, play)));
+    });
+    app.appendChild(el("div", { class: "two" },
+      panel("Hashtags usadas no período", "Pelo alcance médio dos posts em que cada uma apareceu.", r.hashtags.length ? chips : el("p", { class: "muted", text: "Nenhuma hashtag usada no período." })),
+      panel("Músicas em alta no Instagram", S.data.stored ? "A lista é do momento e não fica guardada nas semanas anteriores. Abra os últimos 7 dias para ver." : r.music.available ? (r.music.simulated ? "Faixas de exemplo da conta simulada." : "Agora, para usar em Reels. Escolha pela opção Música, na aprovação.") : null,
+        r.music.available ? music : el("p", { class: "muted", text: S.data.stored ? "" : (r.music.reason || "Sem músicas para mostrar agora.") }))));
+
+    // 6. fila e caixa de entrada
+    var ops = el("div", { class: "stats", id: "ops" });
+    ops.appendChild(stat("Na fila de aprovação", n(r.queue.pending), r.queue.pending_old ? r.queue.pending_old + " há mais de 3 dias" : "nenhum parado há mais de 3 dias"));
+    ops.appendChild(stat("Aprovados, aguardando a hora", n(r.queue.scheduled), null));
+    ops.appendChild(stat("Posts com falha", n(r.failed), r.failed ? "o motivo está em Posts, em Andamento" : null));
+    if (r.inbox) ops.appendChild(stat("Comentários e mensagens", n(r.inbox.received), r.inbox.auto + " pelas regras · " + r.inbox.manual + " por pessoa · " + r.inbox.open + " em aberto"));
+    app.appendChild(panel("Fila e caixa de entrada", S.data.stored ? "Situação no momento em que a semana foi guardada." : "Situação de agora.", ops));
+
+    // 7. o que nao entra
+    var lim = el("ul", null); r.limits.forEach(function (l) { lim.appendChild(el("li", { text: l })); });
+    app.appendChild(el("section", { class: "panel" }, el("details", null, el("summary", { text: "O que não entra neste relatório, e por quê" }), lim)));
+  }
+
+  // ---------- inicio ----------
+  var nav = document.getElementById("nav");
+  if (!API) return gate("Relatório sem configuração", "O arquivo config.js não informa o endereço da API.", null);
+  if (TEAM) {
+    try { S.key = localStorage.getItem("srpost.admin.key") || ""; } catch (e) {}
+    nav.appendChild(el("a", { class: "btn ghost sm", href: "admin.html", text: "Painel" }));
+    if (!/^[0-9a-f-]{36}$/i.test(CLIENT)) return gate("Relatório do cliente", "Abra o relatório pela página do cliente, no painel do time.", ["admin.html", "Abrir o painel"]);
+    if (!S.key) return gate("Entre no painel do time", "A chave do painel não está salva neste navegador.", ["admin.html", "Abrir o painel"]);
+  } else {
+    var fromHash = (location.hash || "").replace(/^#/, "").replace(/^k=/, "");
+    try { S.token = fromHash.length >= 20 ? fromHash : (localStorage.getItem("srpost.portal.token") || ""); } catch (e) { S.token = fromHash; }
+    if (fromHash.length >= 20) history.replaceState(null, "", location.pathname + location.search);
+    if (!S.token) return gate("Relatório do cliente", "Abra o relatório pelo link que o Sr. Post enviou para você.", null);
+    nav.appendChild(el("a", { class: "btn ghost sm", href: "./#" + S.token, text: "Voltar ao portal" }));
+  }
+  load();
+})();
+</script>
+</body>
+</html>

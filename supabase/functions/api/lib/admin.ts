@@ -1,72 +1,15 @@
 // Rotas do painel do time (x-admin-key) e de ingestao por API (x-api-key).
 import {
-  authKey, BUCKET, createCreatives, db, FUNCTIONS_BASE, getSetting, HttpError, igConfigured, isUuid, json, must, one,
+  audioColumns, authKey, BUCKET, createCreatives, db, FUNCTIONS_BASE, getSetting, HttpError, igConfigured, isUuid, json, must, one,
   PLATFORMS, portalUrl, randomToken, readJson, sha256Hex, signedUpload, str,
 } from "./core.ts";
-import { IgError, publishingLimit, searchPlaces } from "./instagram.ts";
+import { IgError, parsePlaceRef, publishingLimit, resolvePlace, searchPlaces } from "./instagram.ts";
+import { audioSearch } from "./audio.ts";
+import { reportFor } from "./report.ts";
 import { uploadPostConfigured } from "./uploadpost.ts";
 import { composeCaption, creativeOptions, normalizeOptions, optionColumns } from "./options.ts";
 import { friendlyError, pacing } from "./portal.ts";
-
-function slugify(s: string): string {
-  return s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40);
-}
-
-const FORMATS = ["reel", "carrossel", "imagem", "story"];
-const VOICE_KEYS = ["usa", "evita", "cta", "provas", "proibido", "emoji"];
-
-// Configuracao do agente aceita pelo painel. Listas de valores sao validadas aqui (o banco nao tem check para elas).
-export function agentPatch(a: Record<string, unknown> | undefined) {
-  if (!a || typeof a !== "object") return {};
-  const out: Record<string, unknown> = {};
-  for (const k of ["name", "role_line", "bio", "tone"]) if (k in a) out[k] = str(a[k], 600) || null;
-  if ("context" in a) out.context = str(a.context, 4000) || null;
-  if ("audience" in a) out.audience = str(a.audience, 600) || null;
-  if (Array.isArray(a.formats)) {
-    const list = a.formats.map((f) => str(f, 12)).filter((f, i, arr) => FORMATS.includes(f) && arr.indexOf(f) === i);
-    if (list.length) out.formats = list;
-  }
-  if (a.voice && typeof a.voice === "object" && !Array.isArray(a.voice)) {
-    const v: Record<string, string> = {};
-    for (const k of VOICE_KEYS) { const t = str((a.voice as Record<string, unknown>)[k], 600); if (t) v[k] = t; }
-    out.voice = v;
-  }
-  if ("default_link" in a) {
-    const link = str(a.default_link, 500);
-    if (link && !/^https?:\/\/[^\s]+\.[^\s]+$/i.test(link)) throw new HttpError(400, "bad_link", "Link padrão inválido (use um endereço completo, com https://).");
-    out.default_link = link || null;
-  }
-  const pick = (k: string, allowed: string[], label: string) => {
-    if (!(k in a)) return;
-    const v = str(a[k], 20);
-    if (!allowed.includes(v)) throw new HttpError(400, "bad_" + k, `${label} deve ser: ${allowed.join(", ")}.`);
-    out[k] = v;
-  };
-  pick("approval_mode", ["cliente", "automatica"], "Modo de aprovação");
-  pick("automation", ["ligada", "pausada"], "Automação");
-  pick("text_provider", ["claude", "simulado"], "Fornecedor de texto");
-  pick("media_provider", ["manual", "simulado", "higgsfield"], "Fornecedor de mídia");
-  if (typeof a.story_default === "boolean") out.story_default = a.story_default;
-  if (typeof a.ai_label === "boolean") out.ai_label = a.ai_label;
-  if ("lead_hours" in a) {
-    const h = Number(a.lead_hours);
-    if (!Number.isInteger(h) || h < 1 || h > 168) throw new HttpError(400, "bad_lead", "A antecedência deve ficar entre 1 e 168 horas.");
-    out.lead_hours = h;
-  }
-  if ("name" in a && !out.name) out.name = "Agente Sr. Post";
-  if (Array.isArray(a.pillars)) out.pillars = a.pillars.map((p) => str(p, 60)).filter(Boolean).slice(0, 8);
-  if (Array.isArray(a.post_times)) {
-    const times = a.post_times.map((t) => str(t, 5)).filter((t) => /^([01]\d|2[0-3]):[0-5]\d$/.test(t));
-    out.post_times = [...new Set(times)].sort().slice(0, 6);
-  }
-  if (typeof a.posts_per_week === "number") out.posts_per_week = Math.min(28, Math.max(1, Math.round(a.posts_per_week)));
-  if (typeof a.status === "string" && ["ativo", "pausado", "configurando"].includes(a.status)) out.status = a.status;
-  if (Array.isArray(a.platforms)) {
-    const list = a.platforms.map((p) => str(p, 12)).filter((p, i, arr) => (PLATFORMS as readonly string[]).includes(p) && arr.indexOf(p) === i);
-    if (list.length) out.platforms = list;
-  }
-  return out;
-}
+import { agentPatch, createClientWithAgent, newPortalLink } from "./agentcfg.ts";
 
 async function overview() {
   const [clients, creatives, posts, worker, igError, configId, ttError, pace] = await Promise.all([
@@ -113,22 +56,6 @@ async function createClient(req: Request) {
   return json({ client: await createClientWithAgent(await readJson(req)) }, 201);
 }
 
-// Cria o cliente e o agente dele. Usado pelo painel e pelo assistente "Novo agente".
-export async function createClientWithAgent(b: Record<string, unknown>): Promise<{ id: string; name: string; slug: string; is_demo: boolean }> {
-  const name = str(b.name, 80);
-  if (name.length < 2) throw new HttpError(400, "bad_name", "Informe o nome do cliente.");
-  let slug = slugify(str(b.slug, 60) || name);
-  if (slug.length < 2) slug = `cliente-${Date.now().toString(36)}`;
-  const { data: dup } = await db.from("clients").select("id").eq("slug", slug).maybeSingle();
-  if (dup) slug = `${slug.slice(0, 34)}-${Math.random().toString(36).slice(2, 6)}`;
-  const client = must(await db.from("clients").insert({
-    name, slug, segment: str(b.segment, 80) || null, timezone: str(b.timezone, 60) || "America/Sao_Paulo",
-    is_demo: b.is_demo === true,
-  }).select("id, name, slug, is_demo").single()) as { id: string; name: string; slug: string; is_demo: boolean };
-  must(await db.from("agents").insert({ client_id: client.id, ...agentPatch(b.agent as Record<string, unknown>) }));
-  return client;
-}
-
 async function updateClient(id: string, req: Request) {
   const b = await readJson(req);
   const patch: Record<string, unknown> = {};
@@ -137,6 +64,11 @@ async function updateClient(id: string, req: Request) {
   if (typeof b.status === "string" && ["active", "paused"].includes(b.status)) patch.status = b.status;
   if (Object.keys(patch).length) must(await db.from("clients").update(patch).eq("id", id));
   const ap = agentPatch(b.agent as Record<string, unknown>);
+  // Simulacao so em cliente de demonstracao, por qualquer rota.
+  if (ap.text_provider === "simulado" || ap.media_provider === "simulado") {
+    const { data: cl } = await db.from("clients").select("is_demo").eq("id", id).maybeSingle();
+    if (!cl?.is_demo) throw new HttpError(409, "not_demo", "Fornecedor simulado só pode ser usado em cliente de demonstração.");
+  }
   if (Object.keys(ap).length) {
     must(await db.from("agents").upsert({ client_id: id, ...ap, updated_at: new Date().toISOString() }, { onConflict: "client_id" }));
   }
@@ -153,7 +85,7 @@ async function clientDetail(id: string) {
       social_accounts ( platform, provider, provider_ref, username, name, status, followers_count, account_type, token_expires_at, connected_at, last_error, page_name, simulated, cooldown_until, spam_strikes )`).eq("id", id).maybeSingle(),
     db.from("portal_links").select("id, label, created_at, expires_at, revoked_at, last_used_at").eq("client_id", id).order("created_at", { ascending: false }),
     db.from("creatives").select(`id, kind, format, media_url, thumb_url, media, title, caption, hashtags, link_url, platforms, location_id, location_name,
-      audio_name, auto_music, opt_story, opt_caption, opt_location, ai_generated, suggested_at, status, decision_comment, decided_at, revision_of, source, external_ref, created_at,
+      audio_name, audio_id, audio_title, audio_artist, audio_volume, video_volume, auto_music, opt_story, opt_caption, opt_location, ai_generated, suggested_at, status, decision_comment, decided_at, revision_of, source, external_ref, created_at,
       posts!posts_creative_id_fkey ( ${postFields} )`)
       .eq("client_id", id).is("story_of", null).order("created_at", { ascending: false }).limit(400),
     db.from("creatives").select(`story_of, posts!posts_creative_id_fkey ( ${postFields} )`).eq("client_id", id).not("story_of", "is", null).limit(400),
@@ -275,16 +207,6 @@ async function createLink(id: string, req: Request) {
   return json({ url: await newPortalLink(id, str(b.label, 80) || null, days) }, 201);
 }
 
-// Gera um link magico do portal. O endereco completo so existe nesta resposta: no banco fica apenas o hash.
-export async function newPortalLink(clientId: string, label: string | null, days: number | null = null): Promise<string> {
-  const token = randomToken(32);
-  must(await db.from("portal_links").insert({
-    client_id: clientId, token_hash: await sha256Hex(token), label,
-    expires_at: days ? new Date(Date.now() + days * 86_400_000).toISOString() : null,
-  }));
-  return `${await portalUrl()}#${token}`;
-}
-
 async function deleteCreative(id: string) {
   const { data: c } = await db.from("creatives").select("id, media_path, media, posts!posts_creative_id_fkey ( status )").eq("id", id).maybeSingle();
   if (!c) throw new HttpError(404, "not_found", "Criativo não encontrado.");
@@ -321,10 +243,40 @@ async function searchLocations(clientId: string, q: string) {
   throw new HttpError(502, "search_unavailable", `A Meta não liberou a busca de locais para este app: ${last} Informe o ID da Página do local manualmente.`);
 }
 
+// Tokens que podem consultar a Graph por este cliente: o da conta do Instagram dele e, depois, o do app.
+async function graphTokens(clientId: string): Promise<string[]> {
+  const out: string[] = [];
+  const { data: acc } = await db.from("social_accounts").select("id, simulated").eq("client_id", clientId).eq("platform", "instagram").eq("status", "connected").maybeSingle();
+  if (acc && !acc.simulated) {
+    const { data: token } = await db.rpc("ig_token_read", { p_account_id: acc.id });
+    if (token) out.push(token as string);
+  }
+  const appId = Deno.env.get("IG_APP_ID"), secret = Deno.env.get("IG_APP_SECRET");
+  if (appId && secret) out.push(`${appId}|${secret}`);
+  return out;
+}
+
+// Local a partir do ID ou do link da Pagina do Facebook. Com o numero em maos, o local vale mesmo sem conferencia:
+// a Meta valida na publicacao. Link so com o nome da Pagina depende de um recurso que o app ainda nao tem.
+async function resolveLocation(clientId: string, refText: string) {
+  const ref = parsePlaceRef(refText);
+  if (!ref) throw new HttpError(400, "bad_location", "Cole o link da Página do local no Facebook ou o ID numérico dela.");
+  try {
+    const place = await resolvePlace(ref, await graphTokens(clientId));
+    return json({
+      place,
+      note: place.verified ? null : "A Meta ainda não deixa este app conferir Páginas públicas. O ID foi aceito como está e o Instagram valida na hora de publicar.",
+    });
+  } catch (e) {
+    const why = e instanceof IgError ? ` (${e.message.slice(0, 160)})` : "";
+    throw new HttpError(422, "location_needs_id", `Este link só traz o nome da Página e a Meta ainda não deixa este app consultar Páginas públicas pelo nome${why}. Use o ID numérico: na Página do local, abra Sobre > Transparência da Página e copie o ID da Página.`);
+  }
+}
+
 async function updateCreative(id: string, req: Request) {
   const b = await readJson(req);
   const { data: cur } = await db.from("creatives")
-    .select("id, status, kind, format, platforms, caption, hashtags, link_url, location_id, location_name, auto_music, opt_story, opt_caption, opt_location")
+    .select("id, status, kind, format, platforms, caption, hashtags, link_url, location_id, location_name, auto_music, opt_story, opt_caption, opt_location, audio_id, audio_title, audio_artist")
     .eq("id", id).is("story_of", null).maybeSingle();
   if (!cur) throw new HttpError(404, "not_found", "Criativo não encontrado.");
   if (cur.status !== "pending") throw new HttpError(409, "not_pending", "Só é possível editar criativos que ainda estão na fila.");
@@ -338,10 +290,19 @@ async function updateCreative(id: string, req: Request) {
     patch.link_url = link || null;
   }
   if ("location_id" in b) {
-    const loc = str(b.location_id, 40);
-    if (loc && !/^\d+$/.test(loc)) throw new HttpError(400, "bad_location", "location_id deve ser o ID numérico da Página do local.");
+    const raw = str(b.location_id, 300);
+    const loc = raw ? (parsePlaceRef(raw)?.id ?? "") : "";
+    if (raw && !loc) throw new HttpError(400, "bad_location", "Informe o ID numérico da Página do local ou um link do Facebook que traga esse número.");
     patch.location_id = loc || null;
     patch.location_name = loc ? (str(b.location_name, 120) || null) : null;
+  }
+  // Musica do Reel: { id, title, artist } vindo da busca, ou null para tirar. Escolher uma faixa ja liga a opcao.
+  let wanted = b.options && typeof b.options === "object" ? b.options as Record<string, unknown> : null;
+  if ("audio" in b) {
+    const audio = audioColumns(b.audio, cur.format === "reel" && cur.kind === "video");
+    Object.assign(patch, audio);
+    if (audio.audio_id) wanted = { music: true, ...(wanted ?? {}) };
+    else patch.auto_music = false;
   }
   if ("suggested_at" in b) {
     const d = b.suggested_at ? new Date(String(b.suggested_at)) : null;
@@ -350,7 +311,7 @@ async function updateCreative(id: string, req: Request) {
   }
   const next = { ...cur, ...patch };
   if (composeCaption(next as any).length > 2200) throw new HttpError(400, "caption_too_long", "Legenda + link + hashtags passam de 2.200 caracteres.");
-  if (b.options && typeof b.options === "object") Object.assign(patch, optionColumns(normalizeOptions(next as any, b.options)));
+  if (wanted) Object.assign(patch, optionColumns(normalizeOptions(next as any, wanted)));
   if (!Object.keys(patch).length) throw new HttpError(400, "empty", "Nada para atualizar.");
   const rows = must(await db.from("creatives").update(patch).eq("id", id).eq("status", "pending").select("id")) as unknown[];
   if (!rows?.length) throw new HttpError(409, "not_pending", "Só é possível editar criativos que ainda estão na fila.");
@@ -408,6 +369,9 @@ export async function adminRoutes(req: Request, path: string): Promise<Response>
     if (m === "GET" && seg[2] === "publishing") return publishingUsage(seg[1]);
     if (m === "POST" && seg[2] === "links") return createLink(seg[1], req);
     if (m === "GET" && seg[2] === "places") return searchLocations(seg[1], str(new URL(req.url).searchParams.get("q"), 80));
+    if (m === "GET" && seg[2] === "report") return json(await reportFor(seg[1], new URL(req.url).searchParams));
+    if (m === "GET" && seg[2] === "place") return resolveLocation(seg[1], str(new URL(req.url).searchParams.get("ref"), 300));
+    if (m === "GET" && seg[2] === "audio") { const q = new URL(req.url).searchParams; return json(await audioSearch(seg[1], q.get("q"), q.get("type"))); }
   }
   if (m === "POST" && seg[0] === "links" && isUuid(seg[1]) && seg[2] === "revoke") {
     must(await db.from("portal_links").update({ revoked_at: new Date().toISOString() }).eq("id", seg[1]));
