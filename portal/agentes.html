@@ -40,7 +40,12 @@ legend { padding: 0; }
 .top .wrap { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; min-height: 54px; padding-block: 8px; }
 .top b { font-family: var(--display); font-size: 1.15rem; }
 .top nav { display: flex; flex-wrap: wrap; gap: 6px; }
-.top nav .btn[aria-current="page"] { background: var(--ink); color: #FFF; }
+/* A marca leva ao inicio do painel (lista de clientes) em qualquer estado, inclusive quando a central nao carrega. */
+.top a.brand { display: inline-flex; align-items: baseline; gap: 8px; min-height: 40px; padding-block: 8px; text-decoration: none; }
+.top a.brand:hover b { text-decoration: underline; text-underline-offset: 4px; }
+/* Celular: o menu fica em uma linha que rola para o lado, para o cabecalho fixo nao tomar a tela. */
+@media (max-width: 640px) { .top nav { flex-wrap: nowrap; overflow-x: auto; max-width: 100%; scrollbar-width: none; } .top nav::-webkit-scrollbar { display: none; } .top nav .btn { flex: none; } }
+.top nav .btn[aria-current="page"], .top nav .btn[aria-current="page"]:hover { background: var(--ink); color: #FFF; }
 .sub { font-size: 0.8rem; font-family: var(--body); font-weight: 400; }
 main { padding-block: 24px 64px; display: grid; gap: 18px; }
 .label { font-family: var(--display); font-weight: 600; font-size: 0.72rem; letter-spacing: 0.09em; text-transform: uppercase; color: var(--muted); }
@@ -185,13 +190,14 @@ pre.json { margin: 6px 0 0; padding: 8px 10px; border-radius: 8px; background: v
 </head>
 <body>
 <header class="top"><div class="wrap">
-  <b>Sr. Post <span class="sub muted">central de agentes</span></b>
+  <a class="brand" href="admin.html" title="Início: lista de clientes"><b>Sr. Post</b><span class="sub muted">central de agentes</span></a>
   <nav id="navbar" hidden aria-label="Telas da central">
     <a class="btn ghost sm" href="#central" data-v="central">Central</a>
     <a class="btn ghost sm" href="#novo" data-v="novo">Novo agente</a>
     <a class="btn ghost sm" href="#vivo" data-v="vivo">Ao vivo</a>
     <a class="btn ghost sm" href="#chat" data-v="chat">Chat</a>
     <a class="btn ghost sm" href="admin.html">Clientes</a>
+    <a class="btn ghost sm" href="caixa.html?time=1">Caixa de entrada</a>
     <button class="btn ghost sm" type="button" id="navOut">Sair</button>
   </nav>
 </div></header>
@@ -452,7 +458,9 @@ pre.json { margin: 6px 0 0; padding: 8px 10px; border-radius: 8px; background: v
       navbar.hidden = false; route();
     }).catch(function (e) {
       if (e.status === 401) { KEY = ""; try { localStorage.removeItem(STORE); } catch (x) {} gate("Chave inválida. Confira e tente de novo."); return; }
-      app.textContent = ""; app.appendChild(errorBox("Não foi possível carregar a central: " + e.message, enter));
+      app.textContent = ""; var box = errorBox("Não foi possível carregar a central: " + e.message, enter);
+      box.lastChild.appendChild(document.createTextNode(" ")); box.lastChild.appendChild(el("a", { class: "btn ghost sm", href: "admin.html", text: "Voltar para Clientes" }));
+      app.appendChild(box);
     });
   }
   document.getElementById("navOut").addEventListener("click", function () { logout(); });

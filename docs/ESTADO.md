@@ -1,6 +1,6 @@
 # Estado do Sr. Post (para retomar sem perder contexto)
 
-Atualizado em 24/12/2026 (Brasília). Arquitetura: `docs/AGENTES.md`. Portal, envio em lote, música, local e relatório: `docs/PORTAL.md`. TikTok: `docs/TIKTOK.md`. Entrada por API: `docs/AGENTE.md`. Meta: `docs/META-CONFIG.md`. App Review: `docs/APP-REVIEW.md`.
+Atualizado em 25/12/2026 (Brasília). Arquitetura: `docs/AGENTES.md`. Portal, envio em lote, música, local e relatório: `docs/PORTAL.md`. TikTok: `docs/TIKTOK.md`. Entrada por API: `docs/AGENTE.md`. Meta: `docs/META-CONFIG.md`. App Review: `docs/APP-REVIEW.md`.
 
 Desde 24/12 uma sessão só cuida de tudo (não há mais a divisão entre gestor e operador).
 
@@ -40,11 +40,42 @@ A `inbox` é publicada do mesmo jeito. A `render` continua publicada com o códi
 | Recusa de música ou de local vira falha com código próprio e o portal oferece publicar sem o item | `lib/publishers.ts` (`refineFailure`), `lib/portal.ts`, `portal/index.html` | Testes de regra e de tela. A identificação da recusa é pela mensagem da Meta; ajustar quando houver um caso real |
 | Relatório de tendências por cliente, sem IA, ao vivo e com foto semanal | `lib/report.ts`, `portal/relatorio.html`, migração 0011 | `tests/report_test.ts` e teste de tela. A foto semanal é guardada pelo publicador no minuto 7 de cada hora |
 
-Testes da API: `deno test --allow-all tests/` em `supabase/functions/api` (74 testes, com checagem de tipos).
+Testes da API: `deno test --allow-all tests/` em `supabase/functions/api` (81 testes na `proximo`, com checagem de tipos). Testes de tela: `portal/tests/ui/README.md`.
+
+## Em revisão: branch `proximo` (ainda não está no ar)
+
+Tudo abaixo está na branch `proximo` e só passa a valer depois de mesclar na `main` (as telas) e de publicar a função `api` com o novo commit (o texto da foto semanal do relatório).
+
+| Entrega | Onde | Teste |
+| --- | --- | --- |
+| Navegação do painel: cada tela tem endereço (`#clientes`, `#cliente/<id>`, `#config`), o voltar do navegador e o recarregar funcionam, a marca "Sr. Post" leva ao início, o menu marca a tela atual | `portal/admin.html` | `portal/tests/ui/nav_ui.test.mjs` e `nav_loop.test.mjs` |
+| Nenhuma tela em branco ou sem saída: todo erro fica na tela com o motivo, "Tentar de novo" e um caminho de volta. Antes, a caixa de entrada ficava em branco quando a API falhava e o painel pedia a chave de novo | `portal/admin.html`, `portal/caixa.html`, `portal/relatorio.html`, `portal/agentes.html` | `portal/tests/ui/nav_audit.test.mjs`: 55 combinações de tela e estado, 56 problemas antes, 0 depois |
+| Resposta atrasada não cobre mais a tela aberta depois (achado no loop em produção: clicar em Clientes e logo em um cliente podia voltar para a lista) | `portal/admin.html` (`open`, contador `NAV`) | `nav_ui.test.mjs` |
+| Rascunhos de criativos protegidos: atualizar a tela não descarta o que ainda não foi enviado, sair da tela pede confirmação e fechar a aba dispara o aviso do navegador | `portal/admin.html` (`UP`, `guard`) | `nav_ui.test.mjs` |
+| Ação sem volta (revogar link, revogar chave, remover chave de integração) pede um segundo clique; botões de gerar e salvar não repetem a ação em clique duplo | `portal/admin.html` (`sureBtn`, `hold`) | `nav_ui.test.mjs` |
+| Menu igual nas telas do time (Clientes, Agentes, Caixa de entrada, Configuração, Sair) e trilha "Clientes / cliente / Relatório" | `portal/caixa.html`, `portal/relatorio.html`, `portal/agentes.html` | `nav_audit.test.mjs` |
+| ZIP com uma pasta só de imagens: oferta "Juntar em um carrossel" | `portal/lote.js`, `portal/admin.html` | `portal/tests/lote.test.mjs` (12) e `lote.fuzz.mjs` |
+| Foto semanal do relatório diz "na semana" em vez de "nos últimos 7 dias" | `lib/report.ts` | `tests/report_test.ts` |
+| Caixa de entrada não lê conta simulada | `supabase/functions/inbox/index.ts` | Já no ar (inbox v3) |
+
+### Testes em loop de 24 e 25/12
+
+| O que rodou | Quanto | Resultado |
+| --- | --- | --- |
+| Leitor de ZIP com arquivos aleatórios | 1.800 rodadas (9 sementes × 200) | Achou o ZIP de pasta única tratado como embrulho. Corrigido com a oferta de carrossel |
+| Regras da API e do relatório com dados aleatórios (`tests/fuzz_test.ts`) | 12.000 rodadas | Sem falha de código (duas propriedades do teste estavam erradas e foram ajustadas) |
+| Envio em lote na tela, com falhas sorteadas no meio do envio | 400 rodadas (100, 150 e 150), mais de 1.100 criativos | Uma falha era do teste, mas mostrou um risco real: escolher outro ZIP enquanto a tela recarregava descartava os rascunhos. Corrigido |
+| Relatório na tela, no computador e no celular | 100 relatórios aleatórios | Sem falha (a que apareceu era da espera do teste) |
+| Navegação do painel com a API falhando | 560 passos (5 sementes) | Sem tela em branco, sem erro sem saída |
+| Painel em produção, só leitura | 100 trocas de tela | 1 falha: a resposta atrasada da lista cobriu o cliente. Corrigido na `proximo` |
+| Central de agentes em produção, só leitura | 100 trocas de tela | Sem erro de script; agente inexistente mostra erro com volta |
+| Funções em produção (`/health`) | 400 chamadas (100 por função) | 400 respostas 200 |
+
+Não entrou no loop: o seletor de música (tem teste de tela, sem repetição aleatória), publicação real e TikTok.
 
 ## Falta testar em produção
 
-1. Telas novas em um navegador, com a chave do painel: central de agentes, Novo agente pelo assistente, envio em lote com um ZIP real, música e relatório.
+1. Telas em um navegador, com a chave do painel. Já visto em 25/12, só leitura: lista de clientes, cliente, configuração e central de agentes (central, novo agente, ao vivo, chat e página do agente). Falta ver funcionando de ponta a ponta: Novo agente pelo assistente, envio em lote com um ZIP real, música e relatório. Depois de mesclar a `proximo`, repetir a conferência das telas com a navegação nova.
 2. Teste real no UTM Builder, com o ok do dono para cada publicação: story, foto, carrossel e Reel, com legenda, local e música. Nunca rodou: Reel, carrossel, local e música em conta real.
 3. Responder DM pela caixa de entrada (a conta de teste não tem Página; pode não funcionar).
 
@@ -71,4 +102,5 @@ Testes da API: `deno test --allow-all tests/` em `supabase/functions/api` (74 te
 - No conteúdo do UTM Builder: sempre sobre UTM e rastreamento.
 - Não enviar App Review, não iniciar verificação de empresa e não pôr o app da Meta em modo Live sem o dono.
 - A conta `utmbuilder.com.br` está conectada com o id `9fb6d675-9a6f-4502-a802-71805491ca8b`. Todos os agentes estão com a automação pausada.
-- Existe uma chave de painel temporária de teste, criada em 24/12 ("Teste automatizado (temporária, 24/12)"). Revogar quando os testes terminarem.
+- Chaves de painel ativas: "Chave inicial do painel" (passou por um chat em novembro, o dono preferiu manter), "Chave do dono (gerada em 24/12)" e "Teste automatizado (temporária, 24/12)". A temporária deve ser revogada em Configuração > Chaves de acesso: o valor dela não existe mais em lugar nenhum.
+- Custo de texto por IA: reprovar não chama o Claude; pedir ajuste refaz roteiro e legenda (2 chamadas), no máximo 3 vezes por post; post novo são 3 chamadas. Não existe teto mensal por cliente. Proposta em discussão com o dono: cardápio de pautas aprovado antes do post completo e teto mensal.

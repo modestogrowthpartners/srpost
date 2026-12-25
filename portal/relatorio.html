@@ -89,6 +89,17 @@ details summary { cursor: pointer; font-family: var(--display); font-weight: 600
 details ul { display: grid; gap: 4px; padding-top: 8px; font-size: 0.82rem; color: var(--muted); }
 details li::before { content: "· "; }
 .gate { min-height: 60vh; display: grid; place-content: center; gap: 12px; justify-items: center; text-align: center; }
+.gate p { max-width: 56ch; }
+/* Navegacao: a marca leva ao inicio, o menu marca a tela atual e toda tela de erro traz uma saida. */
+a.brand { text-decoration: none; min-height: 38px; align-items: center; }
+a.brand:hover b { text-decoration: underline; text-underline-offset: 4px; }
+.nav [aria-current="page"], .nav [aria-current="page"]:hover { background: var(--ink); color: #FFF; }
+.acts { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; }
+.crumbs { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 0.82rem; color: var(--muted); }
+.crumbs a { color: var(--ink); font-weight: 700; text-underline-offset: 3px; }
+@media print { .crumbs { display: none; } }
+/* Celular: o menu fica em uma linha que rola para o lado, para o cabecalho fixo nao tomar a tela. */
+@media (max-width: 640px) { .top .nav { flex-wrap: nowrap; overflow-x: auto; max-width: 100%; scrollbar-width: none; } .top .nav::-webkit-scrollbar { display: none; } .top .nav .btn { flex: none; } }
 @media (max-width: 520px) { .bar { grid-template-columns: minmax(0, 1fr) auto; } .bar .track { grid-column: 1 / -1; order: 3; } .bar .sub { grid-column: 1 / -1; order: 4; margin-top: 0; } }
 @media print {
   .top, .controls, .noprint { display: none !important; }
@@ -101,8 +112,8 @@ details li::before { content: "· "; }
 </head>
 <body>
 <header class="top"><div class="wrap">
-  <div class="brand"><b>Sr. Post</b><span id="who">Relatório</span></div>
-  <nav class="nav" id="nav"></nav>
+  <a class="brand" id="brand" href="index.html"><b>Sr. Post</b><span id="who">Relatório</span></a>
+  <nav class="nav" id="nav" aria-label="Outras telas"></nav>
 </div></header>
 <main class="wrap" id="app"><p class="muted">Carregando o relatório...</p></main>
 
@@ -136,24 +147,33 @@ details li::before { content: "· "; }
   var NET = { instagram: "Instagram", tiktok: "TikTok" };
   var TAG = { alerta: "Atenção", acao: "Fazer", ok: "Em dia", info: "Saber" };
 
-  function gate(title, text, link) {
+  // Tela de estado: diz o que houve e traz as saidas. retry = funcao do botao "Tentar de novo"; link = [endereco, texto].
+  function gate(title, text, link, retry) {
     app.textContent = "";
-    app.appendChild(el("section", { class: "gate" }, el("h1", { text: title }), el("p", { class: "muted", text: text }), link ? el("a", { class: "btn", href: link[0], text: link[1] }) : null));
+    var acts = el("div", { class: "acts" });
+    if (retry) acts.appendChild(el("button", { class: "btn", type: "button", text: "Tentar de novo", onclick: retry }));
+    if (link) acts.appendChild(el("a", { class: "btn" + (retry ? " ghost" : ""), href: link[0], text: link[1] }));
+    app.appendChild(el("section", { class: "gate", role: retry ? "alert" : null }, el("h1", { text: title }), el("p", { class: "muted", text: text }), acts.firstChild ? acts : null));
   }
+  // Para onde volta: no time, a pagina do cliente no painel; no cliente, o portal.
+  function home() { return TEAM ? ["admin.html" + (/^[0-9a-f-]{36}$/i.test(CLIENT) ? "#cliente/" + CLIENT : ""), "Voltar para o cliente"] : S.token ? ["./#" + S.token, "Voltar ao portal"] : null; }
   function load() {
     var path = (TEAM ? "/admin/clients/" + CLIENT + "/report" : "/portal/report") + (S.week ? "?week=" + encodeURIComponent(S.week) : "?days=" + S.days);
     var headers = TEAM ? { "x-admin-key": S.key } : { "x-portal-token": S.token };
     if (S.data) app.style.opacity = "0.55";
     fetch(API + path, { headers: headers }).then(function (r) {
-      return r.json().catch(function () { return {}; }).then(function (j) { if (!r.ok) { var e = new Error(j.message || "Erro " + r.status); e.status = r.status; throw e; } return j; });
-    }, function () { throw new Error("Sem conexão. Verifique a internet e tente de novo."); }).then(function (d) {
+      return r.json().catch(function () { return {}; }).then(function (j) { if (!r.ok) { var e = new Error(j.message || (r.status >= 500 ? "O servidor respondeu com erro " + r.status + ". Tente de novo em instantes." : "O pedido foi recusado (erro " + r.status + ").")); e.status = r.status; throw e; } return j; });
+    }, function () { throw new Error("Sem resposta do servidor. Confira a internet e tente de novo."); }).then(function (d) {
       app.style.opacity = ""; S.data = d; render();
     }).catch(function (e) {
       app.style.opacity = "";
-      if (e.status === 401) return gate(TEAM ? "Entre no painel do time" : "Link de acesso inválido", TEAM ? "A chave do painel não está salva neste navegador." : "Abra o relatório pelo link que o Sr. Post enviou para você.", TEAM ? ["admin.html", "Abrir o painel"] : null);
-      if (!S.data) return gate("Não foi possível abrir o relatório", e.message, null);
+      if (e.status === 401) return gate(TEAM ? "Entre no painel do time" : "Link de acesso inválido", TEAM ? "A chave do painel não foi aceita. Entre de novo pelo painel e abra o relatório pela página do cliente." : "Este link não abre mais o relatório. Peça um link novo para quem cuida da sua conta no Sr. Post.", TEAM ? ["admin.html", "Abrir o painel"] : null);
+      if (e.status === 404 && TEAM) return gate("Este cliente não está no painel", "O endereço aponta para um cliente que não existe mais ou veio incompleto.", ["admin.html", "Voltar para Clientes"]);
+      if (!S.data) return gate("Não foi possível abrir o relatório", e.message, home(), load);
+      // Relatorio ja aberto: ele continua na tela e o aviso diz que o periodo pedido nao carregou.
       var old = document.getElementById("loadError"); if (old) old.remove();
-      app.insertBefore(el("div", { class: "notice bad", id: "loadError", text: e.message }), app.firstChild);
+      app.insertBefore(el("div", { class: "notice bad", id: "loadError", role: "alert" }, el("span", { text: "O período pedido não carregou: " + e.message + " " }),
+        el("button", { class: "btn ghost sm", type: "button", text: "Tentar de novo", onclick: load })), app.firstChild);
     });
   }
 
@@ -174,6 +194,8 @@ details li::before { content: "· "; }
   function render() {
     var r = S.data.report, hist = S.data.history || [], d = r.period.days;
     stopPlayer(); app.textContent = "";
+    if (TEAM) app.appendChild(el("nav", { class: "crumbs", "aria-label": "Você está em" }, el("a", { href: "admin.html", text: "Clientes" }), el("span", { "aria-hidden": "true", text: "/" }),
+      el("a", { href: "admin.html#cliente/" + CLIENT, text: r.client.name }), el("span", { "aria-hidden": "true", text: "/" }), el("span", { text: "Relatório" })));
     document.getElementById("who").textContent = "Relatório · " + r.client.name;
     document.title = "Sr. Post | Relatório de " + r.client.name;
 
@@ -283,14 +305,17 @@ details li::before { content: "· "; }
   if (!API) return gate("Relatório sem configuração", "O arquivo config.js não informa o endereço da API.", null);
   if (TEAM) {
     try { S.key = localStorage.getItem("srpost.admin.key") || ""; } catch (e) {}
-    nav.appendChild(el("a", { class: "btn ghost sm", href: "admin.html", text: "Painel" }));
+    document.getElementById("brand").href = "admin.html"; document.getElementById("brand").title = "Início: lista de clientes";
+    [["admin.html", "Clientes"], ["agentes.html", "Agentes"], ["caixa.html?time=1", "Caixa de entrada"], ["admin.html#config", "Configuração"]].forEach(function (l) { nav.appendChild(el("a", { class: "btn ghost sm", href: l[0], text: l[1] })); });
+    nav.appendChild(el("button", { class: "btn ghost sm", type: "button", text: "Sair", onclick: function () { try { localStorage.removeItem("srpost.admin.key"); } catch (e) {} location.href = "admin.html"; } }));
     if (!/^[0-9a-f-]{36}$/i.test(CLIENT)) return gate("Relatório do cliente", "Abra o relatório pela página do cliente, no painel do time.", ["admin.html", "Abrir o painel"]);
     if (!S.key) return gate("Entre no painel do time", "A chave do painel não está salva neste navegador.", ["admin.html", "Abrir o painel"]);
   } else {
     var fromHash = (location.hash || "").replace(/^#/, "").replace(/^k=/, "");
     try { S.token = fromHash.length >= 20 ? fromHash : (localStorage.getItem("srpost.portal.token") || ""); } catch (e) { S.token = fromHash; }
     if (fromHash.length >= 20) history.replaceState(null, "", location.pathname + location.search);
-    if (!S.token) return gate("Relatório do cliente", "Abra o relatório pelo link que o Sr. Post enviou para você.", null);
+    if (!S.token) return gate("Abra pelo link do seu portal", "Esta página só abre a partir do portal. Use o link de acesso que o Sr. Post enviou para você e toque em Relatório.", null);
+    document.getElementById("brand").href = "./#" + S.token; document.getElementById("brand").title = "Início: seu portal";
     nav.appendChild(el("a", { class: "btn ghost sm", href: "./#" + S.token, text: "Voltar ao portal" }));
   }
   load();

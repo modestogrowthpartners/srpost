@@ -137,6 +137,20 @@ await test("lote: carrossel com mais de 10 midias usa as 10 primeiras e avisa", 
   assert.match(plan.warnings[0], /12 mídias/);
 });
 
+await test("lote: ZIP de uma pasta so com 2 a 10 midias oferece juntar em carrossel, sem decidir sozinho", async () => {
+  const one = L.planBatch([{ name: "carrossel natal/2.jpg" }, { name: "carrossel natal/1.jpg" }, { name: "carrossel natal/10.png" }, { name: "carrossel natal/legenda.txt" }, { name: "__MACOSX/carrossel natal/._1.jpg" }]);
+  assert.deepEqual(one.items.map((i) => [i.name, i.carousel]), [["1.jpg", false], ["2.jpg", false], ["10.png", false]], "por padrao, cada midia e um post");
+  assert.equal(one.wrapper, "carrossel natal");
+  assert.deepEqual([one.merge.name, one.merge.title, one.merge.media.map((m) => m.baseName), one.merge.captionEntry.name], ["carrossel natal", "carrossel natal", ["1.jpg", "2.jpg", "10.png"], "carrossel natal/legenda.txt"]);
+  assert.equal(L.planBatch(Array.from({ length: 11 }, (_, i) => ({ name: `mes/${i + 1}.jpg` }))).merge, null, "mais de 10 midias nao cabe em um carrossel");
+  assert.equal(L.planBatch([{ name: "mes/1.jpg" }]).merge, null, "uma midia so nao e carrossel");
+  assert.equal(L.planBatch([{ name: "mes/1.jpg" }, { name: "mes/2.jpg" }, { name: "mes/1.txt" }]).merge, null, "legenda por arquivo indica posts separados");
+  assert.equal(L.planBatch([{ name: "mes/1.jpg" }, { name: "mes/2.jpg" }, { name: "mes/agenda.csv" }]).merge, null, "planilha indica posts separados");
+  assert.equal(L.planBatch([{ name: "mes/1.jpg" }, { name: "mes/serie/1.jpg" }, { name: "mes/serie/2.jpg" }]).merge, null, "com subpasta, a estrutura ja diz o que e carrossel");
+  const loose = L.planBatch([{ name: "1.jpg" }, { name: "2.jpg" }]);
+  assert.deepEqual([loose.wrapper, loose.merge], [null, null], "midias soltas na raiz: nada a oferecer");
+});
+
 await test("lote: nome com acento gravado em outra codificacao continua casando com a legenda", async () => {
   const win = (s) => Buffer.from(s, "latin1"); // ZIP do Windows: nome fora de UTF-8 e sem o marcador
   const zip = makeZip([{ name: "", nameBytes: win("promoção.jpg"), utf8: false, data: JPG }, { name: "", nameBytes: win("promoção.txt"), utf8: false, data: win("Legenda em ANSI: ação"), store: true }]);
