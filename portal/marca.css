@@ -43,6 +43,8 @@ a.brand:hover .wm { text-decoration: none; }
 a.brand:hover .brand-bot { background: var(--navy); }
 @media (max-width: 560px) { .brand .wm { font-size: 1.15rem; } .brand-bot { width: 36px; height: 36px; } }
 
+body > header:not(.top) { border-bottom: 1px solid var(--line); background: rgba(244, 247, 250, 0.94); }
+
 /* ---------- Botões: canto cortado, caixa alta, pêssego sobre tinta ---------- */
 .btn {
   border: 0 !important; clip-path: var(--c8); background: var(--ink); color: var(--peach);
@@ -108,6 +110,7 @@ input[type=checkbox] { accent-color: var(--navy); }
 /* Iniciais do cliente no quadrado azul, como os números dos passos no site. */
 .ini { width: 42px; height: 42px; flex: none; display: grid; place-items: center; background: var(--azul); color: var(--ink); clip-path: var(--c8); font-family: var(--display); font-weight: 700; font-size: 0.95rem; letter-spacing: 0.02em; }
 .ini.demo { background: var(--soft); }
+.ini + .main { flex-basis: 170px; }
 
 /* ---------- Entrada, erro e tela vazia: o robô faz companhia ---------- */
 .gate, .state { gap: 14px; }
