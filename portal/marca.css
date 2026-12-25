@@ -1,0 +1,181 @@
+/* ============================================================
+   Sr. Post: a identidade do site (srpost.com.br) aplicada ao portal do cliente e ao painel do time.
+   Fontes: Chakra Petch (títulos, botões, etiquetas) e Space Mono (texto).
+   Paleta: Azul Post, Marinho Tela, Tinta, Aço, Pêssego LED, Coral, Névoa e Gelo.
+   Recursos de marca: canto cortado, grade de fundo, marcador quadrado e o robô.
+   Este arquivo entra depois do estilo de cada página e cuida só da aparência comum.
+   O que é de uma tela só continua no estilo da própria página.
+   ============================================================ */
+:root {
+  --navy: #13243B; --steel: #4A678C; --peach: #FFA070; --peach-soft: #FFE3D3; --coral: #F9905C; --azul: #668EC2; --grid: #DCE3EB;
+  --blue: #668EC2; --approve: #13243B; --butter: #FFA070; --butter-soft: #FFE3D3;
+  --c6: polygon(6px 0, 100% 0, 100% calc(100% - 6px), calc(100% - 6px) 100%, 0 100%, 0 6px);
+  --c8: polygon(8px 0, 100% 0, 100% calc(100% - 8px), calc(100% - 8px) 100%, 0 100%, 0 8px);
+  --c14: polygon(14px 0, 100% 0, 100% calc(100% - 14px), calc(100% - 14px) 100%, 0 100%, 0 14px);
+  --c24: polygon(24px 0, 100% 0, 100% calc(100% - 24px), calc(100% - 24px) 100%, 0 100%, 0 24px);
+}
+
+/* A marca não usa canto arredondado. Ficam redondos só o que é redondo por natureza. */
+*, *::before, *::after { border-radius: 0 !important; }
+.avatar, .spin, input[type="radio"] { border-radius: 50% !important; }
+
+body {
+  background-color: var(--bg);
+  background-image: linear-gradient(var(--grid) 1px, transparent 1px), linear-gradient(90deg, var(--grid) 1px, transparent 1px);
+  background-size: 96px 96px; background-position: -1px -1px;
+}
+:focus-visible { outline: 3px solid var(--navy); outline-offset: 2px; }
+
+/* ---------- Topo: robô, marca e menu ---------- */
+.top { background: rgba(244, 247, 250, 0.94); border-bottom: 1px solid var(--line); }
+.top .wrap { min-height: 62px; }
+.brand, .top a.brand { display: flex; align-items: center; gap: 10px; min-width: 0; text-decoration: none; color: var(--ink); padding-block: 0; }
+.brand-bot { width: 40px; height: 40px; background: var(--ink); padding: 3px; clip-path: var(--c8); flex: none; display: block; }
+.bot svg { display: block; width: 100%; height: auto; image-rendering: pixelated; }
+.wm { font-family: var(--display); font-weight: 700; font-size: 1.3rem; letter-spacing: 0.05em; display: inline-flex; align-items: baseline; gap: 0.12em; line-height: 1; white-space: nowrap; }
+.wm i { width: 0.26em; height: 0.26em; background: var(--azul); display: inline-block; }
+.brand .ctx { font-family: var(--display); font-weight: 600; font-size: 0.72rem; letter-spacing: 0.09em; text-transform: uppercase; color: var(--steel); padding-left: 10px; border-left: 2px solid var(--line); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.brand .ctx:empty { display: none; }
+/* Algumas telas estilizam todo span dentro da marca: a palavra e o robô mantêm o tamanho próprio. */
+.brand .wm { font-size: 1.3rem; color: var(--ink); overflow: visible; flex: none; }
+.brand .brand-bot { overflow: visible; }
+a.brand:hover .wm { text-decoration: none; }
+a.brand:hover .brand-bot { background: var(--navy); }
+@media (max-width: 560px) { .brand .wm { font-size: 1.15rem; } .brand-bot { width: 36px; height: 36px; } }
+
+body > header:not(.top) { border-bottom: 1px solid var(--line); background: rgba(244, 247, 250, 0.94); }
+
+/* ---------- Botões: canto cortado, caixa alta, pêssego sobre tinta ---------- */
+.btn {
+  border: 0 !important; clip-path: var(--c8); background: var(--ink); color: var(--peach);
+  font-family: var(--display); font-weight: 700; font-size: 0.8rem; letter-spacing: 0.06em; text-transform: uppercase;
+  min-height: 42px; padding: 0 18px; transition: background-color 0.15s ease, color 0.15s ease;
+}
+.btn:hover { background: var(--navy); }
+.btn.sm { min-height: 34px; padding: 0 12px; font-size: 0.7rem; }
+.btn.ghost { background: var(--soft); color: var(--ink); }
+.btn.ghost:hover { background: var(--peach); }
+.btn.danger { background: var(--error-soft); color: var(--error); }
+.btn.danger:hover { background: var(--error); color: #FFFFFF; }
+.btn:disabled, .btn[aria-disabled="true"] { opacity: 0.45; }
+.btn:disabled:hover { background: var(--ink); }
+.btn.ghost:disabled:hover { background: var(--soft); }
+/* O corte do canto esconde o contorno de foco de fora: nestes elementos o foco é desenhado por dentro. */
+.btn:focus-visible, button.row:focus-visible, .kpi:focus-visible { outline: none; box-shadow: inset 0 0 0 3px var(--azul); }
+.top nav [aria-current="page"], .top nav [aria-current="page"]:hover, .nav [aria-current="page"], .nav [aria-current="page"]:hover,
+.top nav .btn[aria-current="page"], .top nav .btn[aria-current="page"]:hover { background: var(--ink); color: var(--peach); }
+
+/* ---------- Títulos: marcador quadrado, como nas seções do site ---------- */
+main h1 { font-size: clamp(1.7rem, 3.4vw, 2.3rem); letter-spacing: -0.02em; line-height: 1.04; }
+main h1::before { content: ""; display: inline-block; width: 0.26em; height: 0.26em; background: var(--azul); margin-right: 0.36em; vertical-align: 0.14em; }
+main h1:focus { outline: none; }
+h2 { letter-spacing: -0.01em; }
+.lede { color: var(--muted); max-width: 62ch; }
+.label { color: var(--steel); }
+.crumbs a { text-decoration-thickness: 2px; text-decoration-color: var(--azul); }
+
+/* ---------- Cartões: brancos, sem borda, com o canto cortado ---------- */
+.panel { border: 0 !important; clip-path: var(--c14); background: #FFFFFF; padding: 22px; }
+.row { border: 0 !important; background: var(--bg); clip-path: var(--c8); }
+button.row { background: var(--bg); transition: background-color 0.15s ease; }
+button.row:hover { background: var(--peach-soft); }
+.notice { border: 0 !important; clip-path: var(--c8); background: var(--sky); padding: 12px 16px; }
+.notice.warn { background: var(--peach-soft); }
+.notice.bad { background: var(--error-soft); }
+.note { border-left: 4px solid var(--peach); background: var(--bg); }
+code, .mono { background: var(--bg); }
+
+/* Etiquetas de estado: quadradas, na fonte dos títulos. */
+.pill { border: 0 !important; min-height: 24px; padding: 0 9px; background: var(--soft); color: var(--ink); letter-spacing: 0.02em; }
+.pill.ok { background: var(--navy); color: #FFFFFF; }
+.pill.wait { background: var(--sky); }
+.pill.fix { background: var(--peach); }
+.pill.no { background: var(--error-soft); color: var(--error); }
+
+/* Campos: retos, com a borda de tinta. */
+input[type=text], input[type=password], input[type=number], input[type=datetime-local], input[type=date], input[type=url], input[type=search], textarea, select { background: #FFFFFF; border: 1.5px solid var(--ink); }
+input:focus-visible, textarea:focus-visible, select:focus-visible { outline: 3px solid var(--azul); outline-offset: 1px; }
+input[type=checkbox] { accent-color: var(--navy); }
+
+/* ---------- Números do início: o que está no ar, na fila e com falha ---------- */
+.kpis { display: grid; gap: 10px; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
+.kpi { display: grid; gap: 4px; align-content: start; padding: 16px 18px; background: #FFFFFF; clip-path: var(--c14); min-width: 0; }
+.kpi b { font-family: var(--display); font-weight: 700; font-size: 2.1rem; line-height: 1; letter-spacing: -0.02em; }
+.kpi span { font-family: var(--display); font-weight: 600; font-size: 0.72rem; letter-spacing: 0.09em; text-transform: uppercase; color: var(--steel); }
+.kpi.key { background: var(--navy); color: #FFFFFF; background-image: linear-gradient(rgba(102, 142, 194, 0.14) 1px, transparent 1px), linear-gradient(90deg, rgba(102, 142, 194, 0.14) 1px, transparent 1px); background-size: 32px 32px; }
+.kpi.key b { color: var(--peach); } .kpi.key span { color: #C5CFDC; }
+.kpi.hot { background: var(--peach); } .kpi.hot span { color: var(--navy); }
+.kpi.bad { background: var(--error-soft); } .kpi.bad b, .kpi.bad span { color: var(--error); }
+
+/* Iniciais do cliente no quadrado azul, como os números dos passos no site. */
+.ini { width: 42px; height: 42px; flex: none; display: grid; place-items: center; background: var(--azul); color: var(--ink); clip-path: var(--c8); font-family: var(--display); font-weight: 700; font-size: 0.95rem; letter-spacing: 0.02em; }
+.ini.demo { background: var(--soft); }
+.ini + .main { flex-basis: 170px; }
+
+/* ---------- Entrada, erro e tela vazia: o robô faz companhia ---------- */
+.gate, .state { gap: 14px; }
+.state-bot { width: 104px; display: block; margin-inline: auto; }
+.gate .state-bot { width: 120px; }
+.plate { display: grid; gap: 14px; justify-items: center; padding: 32px 28px; background: #FFFFFF; clip-path: var(--c24); width: min(100%, 520px); }
+.plate.dark { background: var(--navy); color: #FFFFFF; background-image: radial-gradient(rgba(255, 160, 112, 0.2) 1px, transparent 1.2px); background-size: 8px 8px; }
+.plate.dark .muted { color: #C5CFDC; }
+.plate h1::before, .state h1::before, .gate h1::before { display: none; }
+
+/* ---------- Avisos, carregamento e diálogo ---------- */
+#toast, .toast { clip-path: var(--c8); background: var(--ink); color: #FFFFFF; font-family: var(--body); }
+#toast.bad { background: var(--error); }
+#toast button { border: 0 !important; background: #FFFFFF !important; color: var(--ink) !important; clip-path: var(--c6); font-family: var(--display); letter-spacing: 0.06em; text-transform: uppercase; }
+#loadbar { background: var(--peach); height: 4px; }
+dialog#guard { border: 0; clip-path: var(--c14); padding: 24px; }
+dialog#guard::backdrop { background: rgba(19, 36, 59, 0.6); }
+
+details.panel > summary { cursor: pointer; list-style: none; display: flex; align-items: center; justify-content: space-between; gap: 12px; font-family: var(--display); font-weight: 700; font-size: 1.2rem; letter-spacing: -0.01em; }
+details.panel > summary::-webkit-details-marker { display: none; }
+details.panel > summary::after { content: "+"; display: grid; place-items: center; width: 34px; height: 34px; flex: none; background: var(--soft); clip-path: var(--c8); font-size: 1.2rem; line-height: 1; }
+details.panel[open] > summary::after { content: "−"; background: var(--peach); }
+details.panel[open] > summary { margin-bottom: 4px; }
+details.panel:not([open]) { display: block; }
+
+/* ---------- Portal do cliente ---------- */
+.tab { min-height: 34px; padding: 0 12px; background: var(--soft); color: var(--ink); clip-path: var(--c8); font-family: var(--display); font-weight: 700; font-size: 0.7rem; letter-spacing: 0.06em; text-transform: uppercase; text-decoration: none; transition: background-color 0.15s ease; }
+.tab:hover { background: var(--peach); }
+.tab[aria-selected="true"], .tab[aria-selected="true"]:hover { background: var(--ink); color: var(--peach); }
+.tab:focus-visible { outline: none; box-shadow: inset 0 0 0 3px var(--azul); }
+.demo { border-bottom: 0; background: var(--peach); font-family: var(--display); font-weight: 600; font-size: 0.68rem; letter-spacing: 0.08em; text-transform: uppercase; padding-block: 4px; }
+.card { border: 0; clip-path: var(--c24); }
+.act i { border: 0; clip-path: var(--c8); background: #FFFFFF; }
+.act.no i { background: var(--error-soft); color: var(--error); }
+.act.no:hover i { background: var(--error); color: #FFFFFF; }
+.act.fix i { background: var(--peach); }
+.act.fix:hover i { background: var(--coral); }
+.act.yes i { background: var(--navy); color: var(--peach); }
+.act.yes:hover i { background: var(--ink); }
+.opt { border: 0; background: #FFFFFF; clip-path: var(--c8); }
+.opt[aria-checked="true"] { background: var(--sky); }
+.opt.locked { background: transparent; outline: 1.5px dashed var(--line); outline-offset: -1.5px; clip-path: none; }
+.badge { background: var(--peach); }
+.nav { border-top: 1px solid var(--line); }
+.nav button[aria-selected="true"]::before { background: var(--peach); height: 4px; }
+/* No celular a marca do portal fica só com o robô e a palavra: o nome do cliente já aparece no conteúdo. */
+@media (max-width: 720px) { #homeLink .ctx { display: none; } }
+.top .tab { white-space: nowrap; flex: none; }
+@media (max-width: 420px) { .top .tab { font-size: 0.62rem; letter-spacing: 0.03em; padding: 0 8px; } .top .wrap { gap: 6px; } }
+@media (max-width: 370px) { #homeLink .wm { display: none; } }
+
+@media print { body { background-image: none; } .top { border-bottom: 1px solid var(--ink); } .panel, .kpi, .row { clip-path: none; outline: 1px solid var(--line); } }
+
+/* ---------- Peças que se repetem entre as telas ---------- */
+.creative, .item { border: 0 !important; background: var(--bg); clip-path: var(--c8); }
+.panel .item, .panel .creative { background: var(--bg); }
+.stat { border: 0 !important; background: #FFFFFF; clip-path: var(--c14); }
+.empty { border: 1.5px dashed var(--line); display: grid; gap: 10px; justify-items: center; }
+.empty .state-bot { width: 84px; }
+/* Filtros em grupo (caixa de entrada, relatório): o escolhido fica como o botão principal do site. */
+.tabs button, .seg button { border: 0 !important; background: var(--soft); color: var(--ink); clip-path: var(--c8); min-height: 34px; padding: 0 12px; font-family: var(--display); font-weight: 700; font-size: 0.7rem; letter-spacing: 0.06em; text-transform: uppercase; transition: background-color 0.15s ease; }
+.tabs button:hover, .seg button:hover { background: var(--peach); }
+.tabs button[aria-pressed="true"], .seg button[aria-pressed="true"], .tabs button[aria-pressed="true"]:hover, .seg button[aria-pressed="true"]:hover { background: var(--ink); color: var(--peach); }
+.tabs button:focus-visible, .seg button:focus-visible { outline: none; box-shadow: inset 0 0 0 3px var(--azul); }
+/* Escolha de arquivo com a cara dos botões. */
+input[type=file] { font-family: var(--body); font-size: 0.85rem; max-width: 100%; }
+input[type=file]::file-selector-button { margin-right: 12px; min-height: 34px; padding: 0 12px; border: 0; background: var(--soft); color: var(--ink); font-family: var(--display); font-weight: 700; font-size: 0.7rem; letter-spacing: 0.06em; text-transform: uppercase; cursor: pointer; clip-path: var(--c8); transition: background-color 0.15s ease; }
+input[type=file]::file-selector-button:hover { background: var(--peach); }

@@ -187,10 +187,11 @@ pre.json { margin: 6px 0 0; padding: 8px 10px; border-radius: 8px; background: v
 }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition: none !important; animation: none !important; } }
 </style>
+<link rel="stylesheet" href="marca.css">
 </head>
 <body>
 <header class="top"><div class="wrap">
-  <a class="brand" href="admin.html" title="Início: lista de clientes"><b>Sr. Post</b><span class="sub muted">central de agentes</span></a>
+  <a class="brand" href="admin.html" title="Início: lista de clientes"><span class="bot brand-bot" data-bot="feliz" data-crop="head" aria-hidden="true"></span><span class="wm" role="img" aria-label="Sr. Post">SR<i></i>POST</span><span class="ctx">central de agentes</span></a>
   <nav id="navbar" hidden aria-label="Telas da central">
     <a class="btn ghost sm" href="#central" data-v="central">Central</a>
     <a class="btn ghost sm" href="#novo" data-v="novo">Novo agente</a>
@@ -204,6 +205,7 @@ pre.json { margin: 6px 0 0; padding: 8px 10px; border-radius: 8px; background: v
 <main class="wrap" id="app"></main>
 <div id="toast" hidden role="status"></div>
 
+<script src="marca.js"></script>
 <script src="config.js"></script>
 <script src="agentes-live.js"></script>
 <script>
@@ -447,7 +449,7 @@ pre.json { margin: 6px 0 0; padding: 8px 10px; border-radius: 8px; background: v
   function gate(msg) {
     app.textContent = ""; document.title = "Central de agentes | Sr. Post";
     var input = el("input", { type: "password", id: "adminKey", placeholder: "srp_adm_...", autocomplete: "off", "aria-label": "Chave do painel" });
-    app.appendChild(el("section", { class: "gate" }, el("h1", { text: "Central de agentes" }),
+    app.appendChild(el("section", { class: "gate" }, el("span", { class: "bot state-bot", "data-bot": "feliz", "aria-hidden": "true" }), el("h1", { text: "Central de agentes" }),
       el("p", { class: "muted", role: "status", text: msg || "Entre com a sua chave de acesso do painel. É a mesma da página Clientes." }),
       el("form", { onsubmit: function (ev) { ev.preventDefault(); KEY = input.value.trim(); if (KEY.length < 20) { KEY = ""; return toast("A chave tem pelo menos 20 caracteres.", true); } enter(); } }, input, el("button", { class: "btn", type: "submit", text: "Entrar" }))));
   }

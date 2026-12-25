@@ -244,6 +244,15 @@ O horário em que a conta pode publicar de novo é calculado no banco (`account_
 
 Clientes marcados como demonstração podem usar uma **conta simulada** (painel, bloco Ritmo de publicação). Ela percorre o fluxo inteiro (fila, envio, publicado ou falha) sem chamar nenhuma rede. Serve para demonstrar o produto e para testar. Contas simuladas não existem em clientes reais: o banco recusa.
 
+## Identidade visual
+
+O portal e o painel usam a identidade do site (srpost.com.br): fontes Chakra Petch e Space Mono, paleta Azul Post, Marinho Tela, Tinta, Aço e Pêssego LED, canto cortado, grade de fundo, marcador quadrado e o robô.
+
+- `portal/marca.css` entra depois do estilo de cada página e define só a aparência comum (topo, botões, cartões, etiquetas, campos, avisos). O que é de uma tela só continua no `<style>` da própria página.
+- `portal/marca.js` desenha o robô por código, sem arquivo de imagem. Qualquer elemento com `data-bot="feliz"` (ou `pensando`, `postando`, `piscando`, `dormindo`) recebe o desenho; com `data-crop="head"`, só a cabeça, como na marca do topo.
+- Elemento com canto cortado não mostra contorno de foco por fora (o corte esconde). Nesses, o foco é desenhado por dentro.
+- Tela nova: incluir `<link rel="stylesheet" href="marca.css">` depois do `<style>` e `<script src="marca.js"></script>`, e usar as classes `brand`, `btn`, `panel`, `pill`, `notice`, `kpi`.
+
 ## Navegação e estados de erro
 
 Regras que valem para todas as telas (conferidas por `portal/tests/ui/`):

@@ -8,14 +8,14 @@ Desde 24/12 uma sessão só cuida de tudo (não há mais a divisão entre gestor
 
 | Peça | Versão | Conferência em 24/12 |
 | --- | --- | --- |
-| Função `api` (portal, painel, ingestão, Instagram, publicador) | v14, commit `6b5f87d` | `/health` 200; rotas com chave e com link respondem 401 sem credencial; publicador rodando a cada minuto sem erro |
+| Função `api` (portal, painel, ingestão, Instagram, publicador) | v15, commit `79d5250` (25/12) | `/health` 200; rotas com chave e com link respondem 401 sem credencial |
 | Função `agents` (central, banco de pautas, chaves, motor `/tick`) | v2, commit `6b5f87d` | `/health` 200; uma execução de demonstração percorreu plano, roteiro, legenda, arte e fila |
 | Função `chat` (diagnóstico, somente leitura) | v2, commit `6b5f87d` | `/health` 200 |
 | Função `render` (arte por template e story 9:16) | v2 | Idêntica ao repositório |
 | Função `inbox` (caixa de entrada) | v3, commit `f905d79` | `/health` 200; a rodada seguinte leu só a conta real (`utmbuilder.com.br`) e não gravou erro. Contas simuladas ficam de fora |
 | Migrações | 0001 a 0011 e 0100 | Aplicadas (0010 música, 0011 relatórios) |
 | Agendadores | `srpost-worker` e `srpost-agents` (1 min), `srpost-inbox` (2 min) | Sem falha depois da publicação |
-| Portal no GitHub Pages | `main` em `f0c459d` (PRs #5 e #6) | `admin.html`, `agentes.html`, `index.html`, `relatorio.html`, `lote.js` e `config.js` respondem 200 com o conteúdo novo |
+| Portal no GitHub Pages | `main` em `79d5250` (PRs #5, #6 e #7) | Conferido em 25/12 no navegador, com a chave do painel: endereço por tela, trilha, voltar, avançar, marca que leva ao início e 30 trocas rápidas de tela sem a lista cobrir o cliente |
 
 ### Como publicar as funções
 
@@ -42,9 +42,22 @@ A `inbox` é publicada do mesmo jeito. A `render` continua publicada com o códi
 
 Testes da API: `deno test --allow-all tests/` em `supabase/functions/api` (81 testes na `proximo`, com checagem de tipos). Testes de tela: `portal/tests/ui/README.md`.
 
-## Em revisão: branch `proximo` (ainda não está no ar)
+## Em revisão: branch `visual` (ainda não está no ar)
 
-Tudo abaixo está na branch `proximo` e só passa a valer depois de mesclar na `main` (as telas) e de publicar a função `api` com o novo commit (o texto da foto semanal do relatório).
+Identidade do site (srpost.com.br) aplicada ao portal do cliente e ao painel do time. Só passa a valer depois de mesclar na `main`.
+
+| Entrega | Onde |
+| --- | --- |
+| Folha de marca comum a todas as telas: grade de fundo, canto cortado, botões em caixa alta (pêssego sobre tinta), etiquetas quadradas, marcador quadrado nos títulos | `portal/marca.css` (entra depois do estilo de cada página) |
+| O robô do site, desenhado por código: na marca do topo e nas telas de entrada, de erro e vazias | `portal/marca.js` (qualquer elemento com `data-bot="<humor>"` recebe o robô) |
+| Início do painel com os números do dia (clientes, na fila, em ajuste, agendados, publicados, com falha), lista com as iniciais do cliente e cadastro recolhido | `portal/admin.html` |
+| Mesma marca na caixa de entrada, no relatório, na central de agentes, no portal do cliente e nas páginas legais | `portal/*.html` |
+
+Conferido em fotos com as fontes reais (computador e celular) e, na central de agentes, por pré-visualização na página que está no ar. Os testes de tela continuam passando.
+
+## Entregue em 25/12 (PR #7, no ar)
+
+As telas valem desde a mescla na `main`; a função `api` foi publicada no commit `79d5250`.
 
 | Entrega | Onde | Teste |
 | --- | --- | --- |
@@ -102,5 +115,6 @@ Não entrou no loop: o seletor de música (tem teste de tela, sem repetição al
 - No conteúdo do UTM Builder: sempre sobre UTM e rastreamento.
 - Não enviar App Review, não iniciar verificação de empresa e não pôr o app da Meta em modo Live sem o dono.
 - A conta `utmbuilder.com.br` está conectada com o id `9fb6d675-9a6f-4502-a802-71805491ca8b`. Todos os agentes estão com a automação pausada.
-- Chaves de painel ativas: "Chave inicial do painel" (passou por um chat em novembro, o dono preferiu manter), "Chave do dono (gerada em 24/12)" e "Teste automatizado (temporária, 24/12)". A temporária deve ser revogada em Configuração > Chaves de acesso: o valor dela não existe mais em lugar nenhum.
-- Custo de texto por IA: reprovar não chama o Claude; pedir ajuste refaz roteiro e legenda (2 chamadas), no máximo 3 vezes por post; post novo são 3 chamadas. Não existe teto mensal por cliente. Proposta em discussão com o dono: cardápio de pautas aprovado antes do post completo e teto mensal.
+- Chaves de painel ativas: "Chave inicial do painel" (passou por um chat em novembro, o dono preferiu manter), "Chave do dono (gerada em 24/12)" e "Teste automatizado (temporária, 24/12)". O valor da temporária não existe mais em lugar nenhum.
+- Custo de texto por IA: reprovar não chama o Claude; pedir ajuste refaz roteiro e legenda (2 chamadas), no máximo 3 vezes por post; post novo são 3 chamadas. Não existe teto mensal por cliente. **Próxima entrega, aprovada pelo dono em 25/12: cardápio de pautas (o cliente aprova a ideia antes de o post completo ser gerado) e teto mensal por cliente.** Ainda não começou.
+- A chave "Teste automatizado (temporária, 24/12)" continua ativa a pedido do dono (25/12): não revogar sem ele pedir.
