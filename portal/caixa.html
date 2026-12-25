@@ -86,15 +86,17 @@ a.brand:hover b { text-decoration: underline; text-underline-offset: 4px; }
 /* Celular: o menu fica em uma linha que rola para o lado, para o cabecalho fixo nao tomar a tela. */
 @media (max-width: 640px) { .top nav { flex-wrap: nowrap; overflow-x: auto; max-width: 100%; scrollbar-width: none; } .top nav::-webkit-scrollbar { display: none; } .top nav .btn { flex: none; } }
 </style>
+<link rel="stylesheet" href="marca.css">
 </head>
 <body>
 <header class="top"><div class="wrap">
-  <a class="brand" id="brand" href="index.html"><b>Sr. Post</b><span id="who">Caixa de entrada</span></a>
+  <a class="brand" id="brand" href="index.html"><span class="bot brand-bot" data-bot="feliz" data-crop="head" aria-hidden="true"></span><span class="wm" role="img" aria-label="Sr. Post">SR<i></i>POST</span><span id="who" class="ctx">Caixa de entrada</span></a>
   <nav id="nav" aria-label="Outras telas"></nav>
 </div></header>
 
 <main class="wrap">
   <section class="panel gate" id="gate" hidden>
+    <span class="bot state-bot" data-bot="feliz" aria-hidden="true"></span>
     <h2>Caixa de entrada do time</h2>
     <p class="muted" id="gateMsg" role="status">Entre com a chave de acesso do painel. É a mesma da página Clientes.</p>
     <form id="gateForm" class="composer">
@@ -105,6 +107,7 @@ a.brand:hover b { text-decoration: underline; text-underline-offset: 4px; }
 
   <!-- Quando a caixa nao abre: diz o motivo e sempre oferece uma saida. -->
   <section class="panel state" id="state" hidden role="alert">
+    <span class="bot state-bot" data-bot="pensando" aria-hidden="true"></span>
     <h1 id="stateTitle"></h1>
     <p class="muted" id="stateText"></p>
     <div class="acts" id="stateActs"></div>
@@ -167,6 +170,7 @@ a.brand:hover b { text-decoration: underline; text-underline-offset: 4px; }
 
 <div class="toast" id="toast" hidden role="status"></div>
 
+<script src="marca.js"></script>
 <script src="config.js"></script>
 <script>
 (function () {
@@ -247,7 +251,8 @@ a.brand:hover b { text-decoration: underline; text-underline-offset: 4px; }
   function renderItems(items) {
     var box = $("items"); box.textContent = "";
     if (!items.length) {
-      box.appendChild(el("div", { class: "empty", text: S.filter === "pending" ? "Nada esperando resposta. O Sr. Post confere os comentários a cada 2 minutos." : "Nada por aqui ainda." }));
+      box.appendChild(el("div", { class: "empty" }, [el("span", { class: "bot state-bot", "data-bot": "dormindo", "aria-hidden": "true" }),
+        el("p", { text: S.filter === "pending" ? "Nada esperando resposta. O Sr. Post confere os comentários a cada 2 minutos." : "Nada por aqui ainda." })]));
       return;
     }
     items.forEach(function (it) {

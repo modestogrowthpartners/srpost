@@ -105,10 +105,11 @@ dialog#guard .acts { justify-content: flex-start; margin-top: 16px; }
 /* Celular: o menu fica em uma linha que rola para o lado, para o cabecalho fixo nao tomar a tela. */
 @media (max-width: 640px) { .top nav { flex-wrap: nowrap; overflow-x: auto; max-width: 100%; scrollbar-width: none; } .top nav::-webkit-scrollbar { display: none; } .top nav .btn { flex: none; } }
 </style>
+<link rel="stylesheet" href="marca.css">
 </head>
 <body>
 <header class="top"><div class="wrap">
-  <a class="brand" id="brand" href="#clientes" title="Início: lista de clientes"><b>Sr. Post</b><span class="muted" style="font-size:0.8rem">painel do time</span></a>
+  <a class="brand" id="brand" href="#clientes" title="Início: lista de clientes"><span class="bot brand-bot" data-bot="feliz" data-crop="head" aria-hidden="true"></span><span class="wm" role="img" aria-label="Sr. Post">SR<i></i>POST</span><span class="ctx">painel do time</span></a>
   <nav id="navbar" hidden aria-label="Telas do painel">
     <a class="btn ghost sm" href="#clientes" id="navClients">Clientes</a>
     <a class="btn ghost sm" href="agentes.html">Agentes</a>
@@ -125,6 +126,7 @@ dialog#guard .acts { justify-content: flex-start; margin-top: 16px; }
   <div class="acts"><button class="btn" type="button" id="guardStay">Ficar nesta tela</button><button class="btn danger" type="button" id="guardGo">Sair e descartar</button></div>
 </dialog>
 
+<script src="marca.js"></script>
 <script src="config.js"></script>
 <script src="lote.js"></script>
 <script>
@@ -271,7 +273,8 @@ dialog#guard .acts { justify-content: flex-start; margin-top: 16px; }
     if (!gone) acts.appendChild(el("button", { class: "btn", type: "button", text: "Tentar de novo", onclick: retry }));
     if (boot) acts.appendChild(el("button", { class: "btn ghost", type: "button", text: "Sair e usar outra chave", onclick: function () { logout(); } }));
     else if (CUR !== "#clientes") acts.appendChild(el("a", { class: "btn" + (gone ? "" : " ghost"), href: "#clientes", text: "Voltar para Clientes" }));
-    app.appendChild(el("section", { class: "state", role: "alert" }, el("h1", { text: gone ? "Esta tela não existe mais" : "Não foi possível abrir " + what }),
+    app.appendChild(el("section", { class: "state", role: "alert" }, el("span", { class: "bot state-bot", "data-bot": gone ? "piscando" : "pensando", "aria-hidden": "true" }),
+      el("h1", { text: gone ? "Esta tela não existe mais" : "Não foi possível abrir " + what }),
       el("p", { class: "muted", text: gone ? "O endereço aponta para um cliente que não está no painel. Ele pode ter sido removido ou o link veio incompleto." : e.message }), acts));
     document.title = "Não abriu | Sr. Post"; focusTitle();
   }
@@ -355,14 +358,14 @@ dialog#guard .acts { justify-content: flex-start; margin-top: 16px; }
     var input = el("input", { type: "password", id: "adminKey", placeholder: "srp_adm_...", autocomplete: "off", "aria-label": "Chave do painel", "aria-describedby": "gateMsg" });
     var note = el("p", { class: "muted", id: "gateMsg", role: "status", text: msg || "Entre com a sua chave de acesso do painel." });
     var btn = el("button", { class: "btn", type: "submit", text: "Entrar" });
-    app.appendChild(el("section", { class: "gate" }, el("h1", { text: "Painel do time" }), note,
+    app.appendChild(el("section", { class: "gate" }, el("div", { class: "plate" }, el("span", { class: "bot state-bot", "data-bot": "feliz", "aria-hidden": "true" }), el("h1", { text: "Painel do time" }), note,
       el("form", { onsubmit: function (ev) {
         ev.preventDefault(); var k = input.value.trim();
         if (k.length < 20) { note.textContent = "A chave tem pelo menos 20 caracteres. Cole a chave inteira, que começa com srp_adm_."; input.focus(); return; }
         KEY = k; btn.disabled = true; btn.textContent = "Entrando...";
         enter(function (why) { KEY = ""; btn.disabled = false; btn.textContent = "Entrar"; note.textContent = why; input.focus(); input.select(); });
       } }, input, btn),
-      el("p", { class: "muted", style: "font-size:0.8rem;max-width:46ch", text: "Perdeu a chave? Quem já tem acesso cria outra em Configuração, no bloco Chaves de acesso." })));
+      el("p", { class: "muted", style: "font-size:0.8rem;max-width:46ch", text: "Perdeu a chave? Quem já tem acesso cria outra em Configuração, no bloco Chaves de acesso." }))));
   }
   // Confere a chave carregando a lista de clientes. onFail existe quando a chave acabou de ser digitada: o erro volta
   // para o formulario. Sem onFail a chave estava guardada: falha de rede vira tela de erro com "Tentar de novo".
@@ -407,31 +410,48 @@ dialog#guard .acts { justify-content: flex-start; margin-top: 16px; }
         post_times: split(f.post_times.value), posts_per_week: Number(f.posts_per_week.value) || 7, status: f.status.value, platforms: nets.value() };
     } };
   }
+  // Iniciais do cliente para o quadrado da lista: "Café Aurora" vira "CA".
+  function initials(name) {
+    var w = String(name || "").trim().split(/\s+/).filter(function (x) { return /[A-Za-zÀ-ÿ0-9]/.test(x.charAt(0)); });
+    return ((w[0] || "?").charAt(0) + (w.length > 1 ? w[w.length - 1].charAt(0) : (w[0] || "").charAt(1))).toUpperCase();
+  }
+  function kpi(value, label, kind) { return el("div", { class: "kpi" + (kind ? " " + kind : "") }, el("b", { text: n(value) }), el("span", { text: label })); }
   function renderClients(o) {
     app.textContent = ""; document.title = "Clientes | Sr. Post";
+    var t = { pending: 0, adjust: 0, sched: 0, pub: 0, failed: 0 };
+    o.clients.forEach(function (c) { var k = c.counts || {}; t.pending += k.pending || 0; t.adjust += k.adjust || 0; t.sched += k.post_scheduled || 0; t.pub += k.post_published || 0; t.failed += k.post_failed || 0; });
+    app.appendChild(el("div", { style: "display:grid;gap:8px" }, el("h1", { text: "Clientes" }),
+      el("p", { class: "lede", text: "Quem está no ar, o que espera a aprovação do cliente e o que precisa de você." })));
     if (!o.config.ig_configured) app.appendChild(el("div", { class: "notice warn" }, "A conexão com o Instagram ainda não está configurada: falta cadastrar IG_APP_ID e IG_APP_SECRET. Veja em Configuração. Os clientes já podem aprovar; os posts ficam agendados."));
     if (o.config.tiktok_configured === false) app.appendChild(el("div", { class: "notice warn" }, "A conexão com o TikTok ainda não está ativa: falta cadastrar UPLOAD_POST_API_KEY. Veja em Configuração. Os posts de TikTok aprovados ficam agendados até lá."));
+    // Numeros do inicio. Ganham cor so os que pedem acao do time: ajuste pedido pelo cliente e publicacao com falha.
+    app.appendChild(el("div", { class: "kpis", "aria-label": "Resumo de todos os clientes" },
+      kpi(o.clients.length, o.clients.length === 1 ? "cliente" : "clientes", "key"), kpi(t.pending, "na fila do cliente"),
+      kpi(t.adjust, "em ajuste", t.adjust ? "hot" : ""), kpi(t.sched, "agendados"), kpi(t.pub, "publicados"), kpi(t.failed, "com falha", t.failed ? "bad" : "")));
     var list = el("div", { class: "rows" });
-    if (!o.clients.length) list.appendChild(el("p", { class: "muted", text: "Nenhum cliente ainda. Cadastre o primeiro abaixo." }));
+    if (!o.clients.length) list.appendChild(el("div", { class: "state", style: "min-height:0;padding-block:20px" }, el("span", { class: "bot state-bot", "data-bot": "dormindo", "aria-hidden": "true" }),
+      el("p", { class: "muted", text: "Nenhum cliente ainda. Cadastre o primeiro logo abaixo." })));
     o.clients.forEach(function (c) {
       var k = c.counts || {};
       list.appendChild(el("button", { class: "row", type: "button", onclick: function () { show("#cliente/" + c.id); } },
+        el("span", { class: "ini" + (c.is_demo ? " demo" : ""), "aria-hidden": "true", text: initials(c.name) }),
         el("span", { class: "main" }, el("b", { text: c.name + (c.is_demo ? " (demonstração)" : "") }), el("span", { class: "muted", text: (c.segment || "Sem segmento") + " · " + c.slug })),
         el("span", { class: "side" },
           el("span", { class: "pill wait", text: (k.pending || 0) + " na fila" }),
           k.adjust ? el("span", { class: "pill fix", text: k.adjust + " em ajuste" }) : null,
           el("span", { class: "pill", text: (k.post_scheduled || 0) + " agendados" }),
-          el("span", { class: "pill ok", text: (k.post_published || 0) + " publicados" }),
+          el("span", { class: "pill" + (k.post_published ? " ok" : ""), text: (k.post_published || 0) + " publicados" }),
           k.post_failed ? el("span", { class: "pill no", text: k.post_failed + " com falha" }) : null)));
       var row = list.lastChild.querySelector(".side");
       accountPills(c.accounts || (c.instagram ? [Object.assign({ platform: "instagram" }, c.instagram)] : [])).forEach(function (x) { row.appendChild(x); });
     });
-    app.appendChild(el("section", { class: "panel" }, el("div", { class: "head" }, el("h1", { text: "Clientes" })), list));
+    app.appendChild(el("section", { class: "panel" }, list));
 
     var name = el("input", { type: "text", placeholder: "Nome do cliente" }), seg = el("input", { type: "text", placeholder: "Ex.: Clínica de estética" });
     var af = agentFields();
     var g = el("div", { class: "grid" }, field("Cliente", name), field("Segmento", seg)); af.nodes.forEach(function (x) { g.appendChild(x); });
-    app.appendChild(el("section", { class: "panel" }, el("h2", { text: "Novo cliente" }), g,
+    // O cadastro fica recolhido: a lista e os numeros sao o que se olha todo dia. Sem cliente nenhum, ja abre.
+    app.appendChild(el("details", { class: "panel", id: "newClient", open: !o.clients.length }, el("summary", { text: "Cadastrar novo cliente" }), g,
       el("div", null, el("button", { class: "btn", type: "button", text: "Cadastrar cliente", onclick: function (ev) {
         var b = ev.currentTarget;
         if (!name.value.trim()) { toast("Escreva o nome do cliente antes de cadastrar.", true); name.focus(); return; }

@@ -343,11 +343,12 @@ dialog#viewer { width: 100%; max-width: 100%; height: 100%; max-height: 100%; ma
   .spin { animation-duration: 2s; }
 }
 </style>
+<link rel="stylesheet" href="marca.css">
 </head>
 <body>
 <header class="top">
   <div class="wrap">
-    <a class="brand" id="homeLink" href="./" title="Início: posts para aprovar"><b>Sr. Post</b><span id="clientName"></span></a>
+    <a class="brand" id="homeLink" href="./" title="Início: posts para aprovar"><span class="bot brand-bot" data-bot="feliz" data-crop="head" aria-hidden="true"></span><span class="wm" role="img" aria-label="Sr. Post">SR<i></i>POST</span><span id="clientName" class="ctx"></span></a>
     <div class="tabs" role="tablist" aria-label="Seções" id="tabs" hidden>
       <button class="tab" role="tab" data-view="aprovar" aria-selected="true">Aprovar <span class="badge" data-badge hidden></span></button>
       <button class="tab" role="tab" data-view="posts" aria-selected="false">Posts</button>
@@ -450,6 +451,7 @@ dialog#viewer { width: 100%; max-width: 100%; height: 100%; max-height: 100%; ma
 
 <div id="toastHost" aria-live="polite"></div>
 
+<script src="marca.js"></script>
 <script src="config.js"></script>
 <script>
 (function () {
@@ -546,6 +548,7 @@ dialog#viewer { width: 100%; max-width: 100%; height: 100%; max-height: 100%; ma
   function gate(title, text, withForm) {
     var g = $("gate"); g.hidden = false; g.textContent = "";
     ["view-aprovar", "view-posts", "view-agente", "nav", "tabs", "demoBar", "alertBar"].forEach(function (id) { $(id).hidden = true; });
+    g.appendChild(el("span", { class: "bot state-bot", "data-bot": withForm ? "feliz" : "pensando", "aria-hidden": "true" }));
     g.appendChild(el("h1", { text: title }));
     g.appendChild(el("p", { text: text }));
     if (withForm) {

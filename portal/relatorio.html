@@ -109,14 +109,16 @@ a.brand:hover b { text-decoration: underline; text-underline-offset: 4px; }
   .row, .todo li, .stat { break-inside: avoid; }
 }
 </style>
+<link rel="stylesheet" href="marca.css">
 </head>
 <body>
 <header class="top"><div class="wrap">
-  <a class="brand" id="brand" href="index.html"><b>Sr. Post</b><span id="who">Relatório</span></a>
+  <a class="brand" id="brand" href="index.html"><span class="bot brand-bot" data-bot="feliz" data-crop="head" aria-hidden="true"></span><span class="wm" role="img" aria-label="Sr. Post">SR<i></i>POST</span><span id="who" class="ctx">Relatório</span></a>
   <nav class="nav" id="nav" aria-label="Outras telas"></nav>
 </div></header>
 <main class="wrap" id="app"><p class="muted">Carregando o relatório...</p></main>
 
+<script src="marca.js"></script>
 <script src="config.js"></script>
 <script>
 (function () {
@@ -153,7 +155,8 @@ a.brand:hover b { text-decoration: underline; text-underline-offset: 4px; }
     var acts = el("div", { class: "acts" });
     if (retry) acts.appendChild(el("button", { class: "btn", type: "button", text: "Tentar de novo", onclick: retry }));
     if (link) acts.appendChild(el("a", { class: "btn" + (retry ? " ghost" : ""), href: link[0], text: link[1] }));
-    app.appendChild(el("section", { class: "gate", role: retry ? "alert" : null }, el("h1", { text: title }), el("p", { class: "muted", text: text }), acts.firstChild ? acts : null));
+    app.appendChild(el("section", { class: "gate", role: retry ? "alert" : null }, el("span", { class: "bot state-bot", "data-bot": retry ? "pensando" : "feliz", "aria-hidden": "true" }),
+      el("h1", { text: title }), el("p", { class: "muted", text: text }), acts.firstChild ? acts : null));
   }
   // Para onde volta: no time, a pagina do cliente no painel; no cliente, o portal.
   function home() { return TEAM ? ["admin.html" + (/^[0-9a-f-]{36}$/i.test(CLIENT) ? "#cliente/" + CLIENT : ""), "Voltar para o cliente"] : S.token ? ["./#" + S.token, "Voltar ao portal"] : null; }
