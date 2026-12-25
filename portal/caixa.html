@@ -74,24 +74,40 @@ textarea { min-height: 64px; resize: vertical; }
 @media (max-width: 560px) { .rule { grid-template-columns: 1fr; } }
 .toast { position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%); max-width: calc(100% - 32px); padding: 10px 16px; border-radius: 12px; background: var(--ink); color: #FFF; font-size: 0.85rem; z-index: 50; }
 .gate { max-width: 420px; margin: 12vh auto 0; }
+/* Navegacao e estados: a marca leva ao inicio, o menu marca a tela atual e todo erro fica na tela com uma saida. */
+a.brand { text-decoration: none; min-height: 38px; align-items: center; }
+a.brand:hover b { text-decoration: underline; text-underline-offset: 4px; }
+.top nav { display: flex; flex-wrap: wrap; gap: 6px; }
+.top nav [aria-current="page"], .top nav [aria-current="page"]:hover { background: var(--ink); color: #FFF; }
+.notice.bad { background: var(--error-soft); border-color: var(--error); }
+.state { max-width: 520px; margin: 10vh auto 0; text-align: center; justify-items: center; }
+.acts { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; }
+.stale { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 12px; }
+/* Celular: o menu fica em uma linha que rola para o lado, para o cabecalho fixo nao tomar a tela. */
+@media (max-width: 640px) { .top nav { flex-wrap: nowrap; overflow-x: auto; max-width: 100%; scrollbar-width: none; } .top nav::-webkit-scrollbar { display: none; } .top nav .btn { flex: none; } }
 </style>
 </head>
 <body>
 <header class="top"><div class="wrap">
-  <div class="brand"><b>Sr. Post</b><span id="who">Caixa de entrada</span></div>
-  <div class="tabs" id="nav" hidden>
-    <button type="button" id="back" class="btn ghost sm">Voltar</button>
-  </div>
+  <a class="brand" id="brand" href="index.html"><b>Sr. Post</b><span id="who">Caixa de entrada</span></a>
+  <nav id="nav" aria-label="Outras telas"></nav>
 </div></header>
 
 <main class="wrap">
   <section class="panel gate" id="gate" hidden>
     <h2>Caixa de entrada do time</h2>
-    <p class="muted">Entre com a chave de acesso do painel.</p>
+    <p class="muted" id="gateMsg" role="status">Entre com a chave de acesso do painel. É a mesma da página Clientes.</p>
     <form id="gateForm" class="composer">
-      <input type="password" id="gateKey" autocomplete="off" placeholder="Chave do painel" aria-label="Chave do painel">
-      <button class="btn" type="submit">Entrar</button>
+      <input type="password" id="gateKey" autocomplete="off" placeholder="srp_adm_..." aria-label="Chave do painel" aria-describedby="gateMsg">
+      <button class="btn" type="submit" id="gateBtn">Entrar</button>
     </form>
+  </section>
+
+  <!-- Quando a caixa nao abre: diz o motivo e sempre oferece uma saida. -->
+  <section class="panel state" id="state" hidden role="alert">
+    <h1 id="stateTitle"></h1>
+    <p class="muted" id="stateText"></p>
+    <div class="acts" id="stateActs"></div>
   </section>
 
   <div id="app" hidden>
@@ -103,6 +119,7 @@ textarea { min-height: 64px; resize: vertical; }
       <select id="clientSel" hidden aria-label="Cliente"></select>
     </div>
 
+    <div id="stale" class="notice bad stale" hidden role="alert"><span id="staleText"></span><button type="button" class="btn ghost sm" id="staleRetry">Tentar de novo</button></div>
     <div id="notices" class="items" style="margin-bottom:12px"></div>
 
     <div class="stats" style="margin-bottom:14px">
@@ -172,9 +189,9 @@ textarea { min-height: 64px; resize: vertical; }
     (kids || []).forEach(function (c) { if (c) n.appendChild(c); });
     return n;
   }
-  function toast(msg) {
-    var t = $("toast"); t.textContent = msg; t.hidden = false;
-    clearTimeout(toast.t); toast.t = setTimeout(function () { t.hidden = true; }, 3500);
+  function toast(msg, bad) {
+    var t = $("toast"); t.textContent = msg; t.setAttribute("role", bad ? "alert" : "status"); t.hidden = false;
+    clearTimeout(toast.t); toast.t = setTimeout(function () { t.hidden = true; }, bad ? 9000 : 3500);
   }
   function when(iso) {
     if (!iso) return "";
@@ -189,13 +206,29 @@ textarea { min-height: 64px; resize: vertical; }
       .then(function (r) {
         return r.json().catch(function () { return {}; }).then(function (j) {
           if (!r.ok) {
-            if (r.status === 401 && ADMIN) { try { localStorage.removeItem("srpost.admin.key"); } catch (e) {} showGate(); }
-            throw new Error(j.message || "Não deu certo. Tente de novo.");
+            var e = new Error(j.message || (r.status >= 500 ? "O servidor respondeu com erro " + r.status + ". Tente de novo em instantes." : "O pedido foi recusado (erro " + r.status + ")."));
+            e.status = r.status; throw e;
           }
           return j;
         });
-      });
+      }, function () { throw new Error("Sem resposta do servidor. Confira a internet e tente de novo."); });
   }
+  // Erro de uma acao (responder, ocultar, salvar): acesso recusado leva para a entrada; o resto vira aviso.
+  function fail(e) { if (e.status === 401) return denied(); toast(e.message, true); }
+  function denied() {
+    if (ADMIN) { try { localStorage.removeItem("srpost.admin.key"); } catch (e) {} S.key = ""; return showGate("Esta chave não é mais aceita. Entre de novo."); }
+    showState("Link de acesso inválido", "Este link não abre mais a caixa de entrada. Peça um link novo para quem cuida da sua conta no Sr. Post.", false);
+  }
+  // Tela cheia de estado: usada quando a caixa nao pode abrir. retry = mostra "Tentar de novo".
+  function showState(title, text, retry) {
+    $("app").hidden = true; $("gate").hidden = true; $("state").hidden = false;
+    $("stateTitle").textContent = title; $("stateText").textContent = text;
+    var acts = $("stateActs"); acts.textContent = "";
+    if (retry) acts.appendChild(el("button", { type: "button", class: "btn", text: "Tentar de novo", onclick: function () { $("stateText").textContent = "Tentando de novo..."; load(); } }));
+    if (ADMIN) acts.appendChild(el("a", { class: "btn ghost", href: "admin.html", text: "Voltar para Clientes" }));
+    else if (S.token) acts.appendChild(el("a", { class: "btn ghost", href: homeUrl(), text: "Voltar ao portal" }));
+  }
+  function homeUrl() { return ADMIN ? "admin.html" : "index.html" + (S.token ? "#" + S.token : ""); }
 
   function renderNotices(sum, webhook) {
     var box = $("notices"); box.textContent = "";
@@ -244,19 +277,19 @@ textarea { min-height: 64px; resize: vertical; }
           if (!ta.value.trim()) { ta.focus(); return; }
           send.disabled = true;
           api("POST", "/reply", { id: it.id, text: ta.value.trim() }).then(function () { toast("Resposta enviada."); load(); })
-            .catch(function (e) { send.disabled = false; toast(e.message); });
+            .catch(function (e) { send.disabled = false; fail(e); });
         } });
         card.appendChild(el("div", { class: "composer" }, [ta]));
         acts.appendChild(send);
         acts.appendChild(el("button", { class: "btn ghost sm", type: "button", text: "Resolver sem responder", onclick: function () {
-          api("POST", "/resolve", { id: it.id }).then(function () { toast("Marcado como resolvido."); load(); }).catch(function (e) { toast(e.message); });
+          api("POST", "/resolve", { id: it.id }).then(function () { toast("Marcado como resolvido."); load(); }).catch(fail);
         } }));
         if (it.platform === "instagram" && it.kind === "comment") acts.appendChild(el("button", { class: "btn ghost sm", type: "button", text: "Ocultar comentário", onclick: function () {
-          api("POST", "/hide", { id: it.id }).then(function () { toast("Comentário oculto no Instagram."); load(); }).catch(function (e) { toast(e.message); });
+          api("POST", "/hide", { id: it.id }).then(function () { toast("Comentário oculto no Instagram."); load(); }).catch(fail);
         } }));
       } else if (it.status === "done") {
         acts.appendChild(el("button", { class: "btn ghost sm", type: "button", text: "Reabrir", onclick: function () {
-          api("POST", "/reopen", { id: it.id }).then(function () { load(); }).catch(function (e) { toast(e.message); });
+          api("POST", "/reopen", { id: it.id }).then(function () { load(); }).catch(fail);
         } }));
       }
       if (acts.childNodes.length) card.appendChild(acts);
@@ -266,7 +299,8 @@ textarea { min-height: 64px; resize: vertical; }
 
   function load() {
     return api("GET", "/items?status=" + encodeURIComponent(S.filter)).then(function (j) {
-      $("app").hidden = false; $("gate").hidden = true;
+      $("app").hidden = false; $("gate").hidden = true; $("state").hidden = true; $("stale").hidden = true; LOADED = true;
+      if (ADMIN) { try { localStorage.setItem("srpost.admin.key", S.key); } catch (e) {} }
       if (j.client) $("who").textContent = j.client + " · Caixa de entrada";
       if (ADMIN) {
         var sel = $("clientSel"); sel.hidden = false;
@@ -281,7 +315,12 @@ textarea { min-height: 64px; resize: vertical; }
       $("stAuto").textContent = j.summary.auto_replied_7d;
       renderNotices(j.summary, j.webhook);
       renderItems(j.items || []);
-    }).catch(function (e) { toast(e.message); });
+    }).catch(function (e) {
+      if (e.status === 401) return ADMIN && !LOADED && GATE_TRY ? showGate("Chave inválida. Confira e tente de novo.") : denied();
+      // Primeira abertura: tela de erro com saida. Caixa ja aberta: ela continua na tela e um aviso fixo diz que nao atualizou.
+      if (!LOADED) return showState("Não foi possível abrir a caixa de entrada", e.message, true);
+      $("staleText").textContent = "A caixa não foi atualizada: " + e.message; $("stale").hidden = false;
+    });
   }
 
   // ---------- Regras ----------
@@ -304,7 +343,7 @@ textarea { min-height: 64px; resize: vertical; }
       (s.keyword_rules || []).forEach(kwRow);
       $("rules").hidden = false;
       $("rules").scrollIntoView({ behavior: "smooth", block: "start" });
-    }).catch(function (e) { toast(e.message); });
+    }).catch(fail);
   }
   $("openRules").addEventListener("click", openRules);
   $("closeRules").addEventListener("click", function () { $("rules").hidden = true; });
@@ -319,7 +358,7 @@ textarea { min-height: 64px; resize: vertical; }
       auto_enabled: $("rEnabled").value === "1", emoji_action: $("rEmojiAct").value, emoji_reply: $("rEmoji").value,
       praise_action: $("rPraiseAct").value, praise_reply: $("rPraise").value, daily_cap: Number($("rCap").value) || 0,
       keyword_rules: rules,
-    }).then(function () { toast("Regras salvas."); }).catch(function (e) { toast(e.message); });
+    }).then(function () { toast("Regras salvas."); }).catch(fail);
   });
 
   [].forEach.call(document.querySelectorAll("[data-f]"), function (b) {
@@ -332,29 +371,49 @@ textarea { min-height: 64px; resize: vertical; }
   $("clientSel").addEventListener("change", function () { S.clientId = this.value; $("rules").hidden = true; load(); });
 
   // ---------- Entrada ----------
-  function showGate() { $("app").hidden = true; $("gate").hidden = false; $("gateKey").focus(); }
+  var LOADED = false, GATE_TRY = false;
+  function showGate(msg) {
+    $("app").hidden = true; $("state").hidden = true; $("gate").hidden = false; LOADED = false;
+    if (msg) $("gateMsg").textContent = msg;
+    $("gateBtn").disabled = false; $("gateBtn").textContent = "Entrar"; $("gateKey").focus();
+  }
+  // A chave so e guardada depois que a API aceita (no load): chave errada nao fica salva no navegador.
   $("gateForm").addEventListener("submit", function (ev) {
     ev.preventDefault();
-    S.key = $("gateKey").value.trim();
-    try { localStorage.setItem("srpost.admin.key", S.key); } catch (e) {}
-    $("gateKey").value = "";
+    var k = $("gateKey").value.trim();
+    if (k.length < 20) { $("gateMsg").textContent = "A chave tem pelo menos 20 caracteres. Cole a chave inteira, que começa com srp_adm_."; $("gateKey").focus(); return; }
+    S.key = k; GATE_TRY = true; $("gateKey").value = ""; $("gateBtn").disabled = true; $("gateBtn").textContent = "Entrando...";
     load();
   });
-  $("back").addEventListener("click", function () {
-    location.href = ADMIN ? "admin.html" : "index.html" + (S.token ? "#" + S.token : "");
-  });
-  $("nav").hidden = false;
+  $("staleRetry").addEventListener("click", function () { $("staleText").textContent = "Tentando de novo..."; load(); });
+
+  // Menu: no time, as mesmas telas e a mesma ordem do painel; no cliente, a volta para o portal.
+  function link(href, text, current) { var a = el("a", { class: "btn ghost sm", href: href, text: text }); if (current) a.setAttribute("aria-current", "page"); return a; }
+  function buildNav() {
+    var nav = $("nav"); nav.textContent = ""; $("brand").href = homeUrl();
+    if (ADMIN) {
+      $("brand").title = "Início: lista de clientes";
+      nav.appendChild(link("admin.html", "Clientes")); nav.appendChild(link("agentes.html", "Agentes"));
+      nav.appendChild(link("caixa.html?time=1", "Caixa de entrada", true)); nav.appendChild(link("admin.html#config", "Configuração"));
+      nav.appendChild(el("button", { type: "button", class: "btn ghost sm", text: "Sair", onclick: function () { try { localStorage.removeItem("srpost.admin.key"); } catch (e) {} location.href = "admin.html"; } }));
+    } else {
+      $("brand").title = "Início: seu portal";
+      nav.appendChild(el("a", { class: "btn ghost sm", id: "back", href: homeUrl(), text: "Voltar ao portal" }));
+    }
+  }
 
   if (ADMIN) {
     try { S.key = localStorage.getItem("srpost.admin.key") || ""; } catch (e) {}
+    buildNav();
     if (!S.key) showGate(); else load();
   } else {
     var fromHash = (location.hash || "").replace(/^#/, "").replace(/^k=/, "");
     try { S.token = fromHash || localStorage.getItem("srpost.portal.token") || ""; } catch (e) { S.token = fromHash; }
-    if (!S.token) { $("app").hidden = false; renderItems([]); toast("Abra esta página pelo link do seu portal."); }
+    buildNav();
+    if (!S.token) showState("Abra pelo link do seu portal", "Esta página só abre a partir do portal. Use o link de acesso que o Sr. Post enviou para você e toque em Caixa de entrada.", false);
     else load();
   }
-  setInterval(function () { if (!$("app").hidden && $("rules").hidden) load(); }, 60000);
+  setInterval(function () { if (!$("app").hidden && $("rules").hidden && !document.hidden) load(); }, 60000);
 })();
 </script>
 </body>

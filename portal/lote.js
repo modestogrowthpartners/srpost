@@ -273,10 +273,13 @@
       var segs = f.path.split("/"), base = segs[segs.length - 1];
       return segs.indexOf("__MACOSX") < 0 && base.charAt(0) !== "." && !/^(thumbs\.db|desktop\.ini)$/i.test(base);
     });
-    // ZIP de uma pasta inteira: tudo fica dentro de uma pasta so. Ela nao conta como carrossel.
+    // ZIP de uma pasta inteira: tudo fica dentro de uma pasta so. Ela nao conta como carrossel (o caso comum e a
+    // pasta com os posts do mes). O nome dela vai em `wrapper`, para o painel oferecer juntar tudo em um carrossel
+    // quando a pasta tiver so de 2 a 10 midias.
+    var wrapper = null;
     if (files.length && files.every(function (f) { return f.path.indexOf("/") > 0; })) {
       var top = files[0].path.split("/")[0];
-      if (files.every(function (f) { return f.path.split("/")[0] === top; })) files.forEach(function (f) { f.path = f.path.slice(top.length + 1); });
+      if (files.every(function (f) { return f.path.split("/")[0] === top; })) { files.forEach(function (f) { f.path = f.path.slice(top.length + 1); }); wrapper = top; }
     }
     var singles = [], folders = {}, texts = [], csvs = [], ignored = [], warnings = [];
     files.forEach(function (f) {
@@ -314,7 +317,13 @@
     items.forEach(function (it) { if (it.captionEntry) paired[it.captionEntry.name] = true; });
     var loose = texts.filter(function (t) { return !paired[t.e.name]; }).map(function (t) { return t.path; });
     if (loose.length) warnings.push("Legenda sem mídia de mesmo nome: " + loose.slice(0, 6).join(", ") + (loose.length > 6 ? " e mais " + (loose.length - 6) : "") + ".");
-    return { items: items, csv: csvs.length ? csvs[0].e : null, ignored: ignored, warnings: warnings };
+    // Pasta unica com 2 a 10 midias soltas e mais nada: pode ser um carrossel. Quem decide e o time, na tela.
+    var merge = null;
+    if (wrapper && !csvs.length && items.length >= 2 && items.length <= MAX_CAROUSEL && items.every(function (it) { return !it.carousel && it.media.length === 1 && !it.captionEntry; })) {
+      var own = texts.filter(function (t) { return !t.dir && (/^legenda\.txt$/i.test(t.base) || sameName(stem(t.base), wrapper)); })[0] || (texts.length === 1 && !texts[0].dir ? texts[0] : null);
+      merge = { name: wrapper, title: cleanTitle(wrapper), media: items.map(function (it) { return it.media[0]; }), captionEntry: own ? own.e : null };
+    }
+    return { items: items, csv: csvs.length ? csvs[0].e : null, ignored: ignored, warnings: warnings, wrapper: wrapper, merge: merge };
   }
 
   // Aplica a planilha aos criativos. A coluna "arquivo" casa com o nome da midia (com ou sem extensao) ou com o

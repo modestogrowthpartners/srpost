@@ -81,21 +81,49 @@ code, .mono { font-family: var(--body); font-size: 0.8rem; padding: 6px 10px; bo
 .gate input { flex: 1 1 240px; }
 #toast { position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%); max-width: calc(100% - 32px); padding: 10px 16px; border-radius: 12px; background: var(--ink); color: #FFF; font-size: 0.85rem; z-index: 30; }
 #toast.bad { background: var(--error); }
+#toast:not([hidden]) { display: flex; align-items: center; gap: 12px; }
+#toast button { flex: none; min-height: 28px; padding: 0 10px; border: 1.5px solid #FFF; border-radius: 999px; background: transparent; color: #FFF; font-weight: 700; font-size: 0.75rem; }
+/* Navegacao: a marca leva ao inicio, o menu marca a tela atual e toda tela de erro traz uma saida. */
+.top a.brand { display: inline-flex; align-items: baseline; gap: 8px; min-height: 40px; padding-block: 8px; text-decoration: none; }
+.top a.brand:hover b { text-decoration: underline; text-underline-offset: 4px; }
+.top nav [aria-current="page"], .top nav [aria-current="page"]:hover { background: var(--ink); color: #FFF; }
+/* O titulo recebe o foco ao trocar de tela (leitor de tela e teclado seguem a troca); o contorno nao aparece nele. */
+h1[tabindex="-1"]:focus { outline: none; }
+.crumbs { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 0.82rem; color: var(--muted); margin-bottom: -8px; }
+.crumbs a { color: var(--ink); font-weight: 700; text-underline-offset: 3px; }
+.state { min-height: 50vh; display: grid; place-content: center; gap: 12px; justify-items: center; text-align: center; }
+.state p { max-width: 56ch; }
+.acts { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; }
+#loadbar { position: fixed; inset: 0 0 auto 0; height: 3px; background: var(--blue); z-index: 40; transform-origin: left; animation: loadbar 1.1s ease-in-out infinite; }
+@keyframes loadbar { 0% { transform: scaleX(0.05); } 50% { transform: scaleX(0.75); } 100% { transform: scaleX(0.05); } }
+main[aria-busy="true"] > * { opacity: 0.55; }
+dialog#guard { width: min(100% - 32px, 460px); padding: 20px; border: 1.5px solid var(--ink); border-radius: 16px; background: var(--card); color: var(--ink); }
+dialog#guard::backdrop { background: rgba(11, 15, 20, 0.55); }
+dialog#guard h2 { margin-bottom: 8px; }
+dialog#guard .acts { justify-content: flex-start; margin-top: 16px; }
+@media (prefers-reduced-motion: reduce) { #loadbar { animation: none; transform: none; opacity: 0.7; } }
+/* Celular: o menu fica em uma linha que rola para o lado, para o cabecalho fixo nao tomar a tela. */
+@media (max-width: 640px) { .top nav { flex-wrap: nowrap; overflow-x: auto; max-width: 100%; scrollbar-width: none; } .top nav::-webkit-scrollbar { display: none; } .top nav .btn { flex: none; } }
 </style>
 </head>
 <body>
 <header class="top"><div class="wrap">
-  <b>Sr. Post <span class="muted" style="font-size:0.8rem;font-family:var(--body);font-weight:400">painel do time</span></b>
-  <nav id="navbar" hidden>
+  <a class="brand" id="brand" href="#clientes" title="Início: lista de clientes"><b>Sr. Post</b><span class="muted" style="font-size:0.8rem">painel do time</span></a>
+  <nav id="navbar" hidden aria-label="Telas do painel">
+    <a class="btn ghost sm" href="#clientes" id="navClients">Clientes</a>
     <a class="btn ghost sm" href="agentes.html">Agentes</a>
     <a class="btn ghost sm" href="caixa.html?time=1">Caixa de entrada</a>
-    <button class="btn ghost sm" type="button" id="navClients">Clientes</button>
-    <button class="btn ghost sm" type="button" id="navConfig">Configuração</button>
+    <a class="btn ghost sm" href="#config" id="navConfig">Configuração</a>
     <button class="btn ghost sm" type="button" id="navOut">Sair</button>
   </nav>
 </div></header>
 <main class="wrap" id="app"></main>
 <div id="toast" hidden role="status"></div>
+<dialog id="guard" aria-labelledby="guardTitle">
+  <h2 id="guardTitle">Sair sem enviar?</h2>
+  <p id="guardText"></p>
+  <div class="acts"><button class="btn" type="button" id="guardStay">Ficar nesta tela</button><button class="btn danger" type="button" id="guardGo">Sair e descartar</button></div>
+</dialog>
 
 <script src="config.js"></script>
 <script src="lote.js"></script>
@@ -119,17 +147,32 @@ code, .mono { font-family: var(--body); font-size: 0.8rem; padding: 6px 10px; bo
     for (i = 2; i < arguments.length; i++) { var c = arguments[i]; if (c == null || c === false) continue; n.appendChild(typeof c === "string" ? document.createTextNode(c) : c); }
     return n;
   }
+  // Confirmacao some em 4 s. Erro fica ate ser fechado (ou 20 s): da tempo de ler e nao bloqueia a tela.
   function toast(msg, bad) {
-    var t = document.getElementById("toast"); t.textContent = msg; t.className = bad ? "bad" : ""; t.hidden = false;
-    clearTimeout(toast.t); toast.t = setTimeout(function () { t.hidden = true; }, bad ? 8000 : 4000);
+    var t = document.getElementById("toast"); t.textContent = ""; t.className = bad ? "bad" : ""; t.setAttribute("role", bad ? "alert" : "status");
+    t.appendChild(el("span", { text: msg }));
+    if (bad) t.appendChild(el("button", { type: "button", text: "Fechar", onclick: function () { t.hidden = true; } }));
+    t.hidden = false; clearTimeout(toast.t); toast.t = setTimeout(function () { t.hidden = true; }, bad ? 20000 : 4000);
   }
+  // Leitura tem limite de 30 s: uma chamada pendurada nao pode deixar a tela em "carregando" para sempre.
   function api(method, path, body) {
-    return fetch((window.SRPOST.base ? window.SRPOST.base(path) : API) + path, { method: method, headers: { "x-admin-key": KEY, "content-type": "application/json" }, body: body ? JSON.stringify(body) : undefined })
-      .then(function (r) { return r.json().catch(function () { return {}; }).then(function (j) {
-        if (!r.ok) { var e = new Error(j.message || "Erro " + r.status); e.status = r.status; throw e; } return j; }); },
-        function () { throw new Error("Sem conexão com a API."); });
+    var ctl = method === "GET" && window.AbortController ? new AbortController() : null, timer = ctl ? setTimeout(function () { ctl.abort(); }, 30000) : 0;
+    return fetch((window.SRPOST.base ? window.SRPOST.base(path) : API) + path, { method: method, headers: { "x-admin-key": KEY, "content-type": "application/json" }, body: body ? JSON.stringify(body) : undefined, signal: ctl ? ctl.signal : undefined })
+      .then(function (r) { clearTimeout(timer); return r.json().catch(function () { return {}; }).then(function (j) {
+        if (!r.ok) { var e = new Error(j.message || (r.status >= 500 ? "O servidor respondeu com erro " + r.status + ". Tente de novo em instantes." : "O pedido foi recusado (erro " + r.status + ").")); e.status = r.status; throw e; } return j; }); },
+        function (err) { clearTimeout(timer); throw new Error(err && err.name === "AbortError" ? "O servidor não respondeu em 30 segundos. Tente de novo." : "Sem resposta do servidor. Confira a internet e tente de novo."); });
   }
-  function fail(e) { if (e.status === 401) { logout(); } toast(e.message, true); }
+  function fail(e) { if (e.status === 401) return logout("Esta chave não é mais aceita. Entre de novo."); toast(e.message, true); }
+  // Botao com pedido em andamento fica desligado ate a resposta: um clique duplo nao repete a acao.
+  function hold(ev, promise) { var b = ev.currentTarget; b.disabled = true; var free = function () { b.disabled = false; }; promise.then(free, free); return promise; }
+  // Acao sem volta pede um segundo clique no mesmo botao. O primeiro so arma, por 5 segundos.
+  function sureBtn(text, sure, run) {
+    var b = el("button", { class: "btn danger sm", type: "button", text: text, onclick: function () {
+      if (b.dataset.sure) { clearTimeout(b.t); b.disabled = true; run().catch(function (e) { b.disabled = false; delete b.dataset.sure; b.textContent = text; fail(e); }); return; }
+      b.dataset.sure = "1"; b.textContent = sure; b.t = setTimeout(function () { delete b.dataset.sure; b.textContent = text; }, 5000);
+    } });
+    return b;
+  }
   function date(iso) { return iso ? new Date(iso).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : ""; }
   function n(v) { return v == null ? "0" : new Intl.NumberFormat("pt-BR").format(v); }
   function field(label, input, wide) { return el("label", { class: "f" + (wide ? " wide" : "") }, el("span", { class: "label", text: label }), input); }
@@ -202,27 +245,144 @@ code, .mono { font-family: var(--body); font-size: 0.8rem; padding: 6px 10px; bo
     return el("div", { style: "display:grid;gap:8px", "data-music": "1" }, head, panel);
   }
 
+  // ---------- navegacao ----------
+  // Cada tela tem endereco (#clientes, #cliente/<id>, #config): o voltar do navegador e o recarregar funcionam e um
+  // link salvo abre direto na tela certa. NAV numera os carregamentos: so o ultimo pedido pode desenhar a tela, entao
+  // uma resposta atrasada nunca cobre a tela que a pessoa abriu depois.
+  var NAV = 0, CUR = "", UP = null, bar = null, navbar = document.getElementById("navbar"), guardBox = document.getElementById("guard"), guardGo = null;
+  var UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+  // Rascunhos de criativos ainda nao enviados (-1 = envio em andamento). Sair da tela com isso pede confirmacao.
+  function dirty() { return UP ? UP.dirty() : 0; }
+  function busy(on) {
+    if (on) { app.setAttribute("aria-busy", "true"); if (!bar) { bar = el("div", { id: "loadbar", role: "progressbar", "aria-label": "Carregando" }); document.body.appendChild(bar); } }
+    else { app.removeAttribute("aria-busy"); if (bar) { bar.remove(); bar = null; } }
+    app.inert = !!on; // a tela antiga nao aceita clique enquanto a nova carrega
+  }
+  function focusTitle() { var h = app.querySelector("h1"); if (h) { h.tabIndex = -1; try { h.focus({ preventScroll: true }); } catch (e) {} } }
+  function setNav(name) {
+    [["navClients", name !== "config"], ["navConfig", name === "config"]].forEach(function (p) {
+      var a = document.getElementById(p[0]); if (p[1]) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current");
+    });
+  }
+  // Tela de erro: sempre diz o que houve e traz uma saida (tentar de novo, voltar para Clientes ou trocar a chave).
+  function errorScreen(what, e, retry, boot) {
+    app.textContent = "";
+    var gone = e.status === 404, acts = el("div", { class: "acts" });
+    if (!gone) acts.appendChild(el("button", { class: "btn", type: "button", text: "Tentar de novo", onclick: retry }));
+    if (boot) acts.appendChild(el("button", { class: "btn ghost", type: "button", text: "Sair e usar outra chave", onclick: function () { logout(); } }));
+    else if (CUR !== "#clientes") acts.appendChild(el("a", { class: "btn" + (gone ? "" : " ghost"), href: "#clientes", text: "Voltar para Clientes" }));
+    app.appendChild(el("section", { class: "state", role: "alert" }, el("h1", { text: gone ? "Esta tela não existe mais" : "Não foi possível abrir " + what }),
+      el("p", { class: "muted", text: gone ? "O endereço aponta para um cliente que não está no painel. Ele pode ter sido removido ou o link veio incompleto." : e.message }), acts));
+    document.title = "Não abriu | Sr. Post"; focusTitle();
+  }
+  // Carrega e desenha uma tela. fresh = a pessoa trocou de tela (rola para o topo); sem fresh e so atualizacao (fica onde estava).
+  function open(req, render, what, retry, fresh) {
+    var my = ++NAV, y = window.scrollY; busy(true);
+    if (!app.firstChild) app.appendChild(el("p", { class: "muted", text: "Carregando..." }));
+    req.then(function (d) {
+      if (my !== NAV) return; busy(false);
+      try { render(d); } catch (err) {
+        if (window.console) console.error(err);
+        return errorScreen(what, new Error("A tela recebeu um dado que não esperava. Tente de novo; se repetir, avise quem cuida do sistema."), retry);
+      }
+      if (fresh) { window.scrollTo(0, 0); focusTitle(); } else window.scrollTo(0, y);
+    }, function (e) {
+      if (my !== NAV) return; busy(false);
+      if (e.status === 401) return logout("Esta chave não é mais aceita. Entre de novo.");
+      // Falha ao so atualizar uma tela que ja esta aberta: ela fica como estava (com os rascunhos) e um aviso explica.
+      if (!fresh && app.firstChild && !app.querySelector(".state")) return toast("A tela não foi atualizada: " + e.message + " Os dados podem estar desatualizados.", true);
+      errorScreen(what, e, retry);
+    });
+  }
+  function parse() {
+    var seg = location.hash.replace(/^#\/?/, "").split("/");
+    if (seg[0] === "cliente" && UUID.test(seg[1] || "")) return { name: "cliente", id: seg[1], hash: "#cliente/" + seg[1] };
+    if (seg[0] === "config") return { name: "config", hash: "#config" };
+    return { name: "clientes", hash: "#clientes" };
+  }
+  function guard(go) {
+    var n = dirty();
+    document.getElementById("guardText").textContent = n < 0 ? "O envio para a fila do cliente ainda está em andamento. Se você sair agora, não vê o resultado nesta tela."
+      : n === 1 ? "Há 1 criativo em Novos criativos que ainda não foi enviado para a fila do cliente. Se você sair desta tela, ele é descartado."
+      : "Há " + n + " criativos em Novos criativos que ainda não foram enviados para a fila do cliente. Se você sair desta tela, eles são descartados.";
+    guardGo = go;
+    if (!guardBox.showModal) return go();
+    if (!guardBox.open) guardBox.showModal();
+  }
+  document.getElementById("guardStay").addEventListener("click", function () { guardGo = null; guardBox.close(); });
+  document.getElementById("guardGo").addEventListener("click", function () { var go = guardGo; guardGo = null; guardBox.close(); UP = null; if (go) go(); });
+  function leave(fn) { if (dirty()) guard(fn); else fn(); }
+  function show(hash) { if (location.hash === hash) route(); else location.hash = hash; }
+  // POS = posicao da tela atual no historico do navegador (guardada em history.state de cada entrada). Serve para
+  // desfazer com precisao uma troca de endereco que a pessoa ainda nao confirmou, sem duplicar nem perder entradas.
+  var POS = 0, SKIP = false;
+  function route(ev, overview) {
+    if (!KEY) return;
+    var r = parse(), st = history.state, at = st && typeof st.i === "number" ? st.i : null; // null = entrada nova
+    if (dirty() && r.hash !== CUR) {
+      // O endereco ja mudou (link ou voltar do navegador): volta para a entrada da tela atual e pergunta antes de descartar.
+      var target = r.hash, delta = at === null ? null : at - POS;
+      SKIP = true; setTimeout(function () { SKIP = false; }, 800);
+      if (delta === null) history.back(); else history.go(-delta);
+      return guard(function () { if (delta === null) show(target); else history.go(delta); });
+    }
+    if (SKIP) { SKIP = false; if (r.hash === CUR) return; }
+    if (at === null) { at = POS + 1; try { history.replaceState({ i: at }, "", r.hash); } catch (e) {} }
+    else if (location.hash !== r.hash) { try { history.replaceState({ i: at }, "", r.hash); } catch (e) {} }
+    POS = at;
+    if (r.hash !== CUR) UP = null;
+    var fresh = r.hash !== CUR || !!ev; CUR = r.hash; setNav(r.name);
+    if (r.name === "cliente") loadClient(r.id, fresh);
+    else if (r.name === "config") loadConfig(fresh);
+    else if (overview) { NAV++; busy(false); renderClients(overview); window.scrollTo(0, 0); }
+    else loadClients(fresh);
+  }
+  window.addEventListener("hashchange", route);
+  window.addEventListener("beforeunload", function (ev) { if (dirty()) { ev.preventDefault(); ev.returnValue = ""; } });
+  // Clicar na tela em que ja se esta atualiza os dados (o endereco nao muda, entao o navegador nao avisa sozinho).
+  ["brand", "navClients", "navConfig"].forEach(function (id) {
+    document.getElementById(id).addEventListener("click", function (ev) { if (KEY && (location.hash || "#clientes") === ev.currentTarget.getAttribute("href")) { ev.preventDefault(); route(ev); } });
+  });
+
   // ---------- acesso ----------
-  function logout() { KEY = ""; try { localStorage.removeItem(STORE); } catch (e) {} document.getElementById("navbar").hidden = true; gate(); }
+  function logout(msg) {
+    KEY = ""; NAV++; CUR = ""; UP = null; busy(false);
+    try { localStorage.removeItem(STORE); } catch (e) {}
+    navbar.hidden = true; document.title = "Sr. Post | Painel do time"; gate(typeof msg === "string" ? msg : null);
+  }
   function gate(msg) {
     app.textContent = "";
-    var input = el("input", { type: "password", id: "adminKey", placeholder: "srp_adm_...", autocomplete: "off", "aria-label": "Chave do painel" });
-    app.appendChild(el("section", { class: "gate" }, el("h1", { text: "Painel do time" }),
-      el("p", { class: "muted", text: msg || "Entre com a sua chave de acesso do painel." }),
-      el("form", { onsubmit: function (ev) { ev.preventDefault(); KEY = input.value.trim(); if (KEY.length < 20) return; enter(); } }, input, el("button", { class: "btn", type: "submit", text: "Entrar" }))));
+    var input = el("input", { type: "password", id: "adminKey", placeholder: "srp_adm_...", autocomplete: "off", "aria-label": "Chave do painel", "aria-describedby": "gateMsg" });
+    var note = el("p", { class: "muted", id: "gateMsg", role: "status", text: msg || "Entre com a sua chave de acesso do painel." });
+    var btn = el("button", { class: "btn", type: "submit", text: "Entrar" });
+    app.appendChild(el("section", { class: "gate" }, el("h1", { text: "Painel do time" }), note,
+      el("form", { onsubmit: function (ev) {
+        ev.preventDefault(); var k = input.value.trim();
+        if (k.length < 20) { note.textContent = "A chave tem pelo menos 20 caracteres. Cole a chave inteira, que começa com srp_adm_."; input.focus(); return; }
+        KEY = k; btn.disabled = true; btn.textContent = "Entrando...";
+        enter(function (why) { KEY = ""; btn.disabled = false; btn.textContent = "Entrar"; note.textContent = why; input.focus(); input.select(); });
+      } }, input, btn),
+      el("p", { class: "muted", style: "font-size:0.8rem;max-width:46ch", text: "Perdeu a chave? Quem já tem acesso cria outra em Configuração, no bloco Chaves de acesso." })));
   }
-  function enter() {
+  // Confere a chave carregando a lista de clientes. onFail existe quando a chave acabou de ser digitada: o erro volta
+  // para o formulario. Sem onFail a chave estava guardada: falha de rede vira tela de erro com "Tentar de novo".
+  function enter(onFail) {
+    var my = ++NAV; busy(true);
     api("GET", "/admin/overview").then(function (o) {
+      if (my !== NAV) return;
       try { localStorage.setItem(STORE, KEY); } catch (e) {}
-      document.getElementById("navbar").hidden = false; renderClients(o);
-    }).catch(function (e) { KEY = ""; gate(e.status === 401 ? "Chave inválida. Confira e tente de novo." : e.message); });
+      navbar.hidden = false; route(null, o);
+    }, function (e) {
+      if (my !== NAV) return; busy(false);
+      if (onFail) return onFail(e.status === 401 ? "Chave inválida. Confira e tente de novo." : e.message);
+      if (e.status === 401) return logout("Esta chave não é mais aceita. Entre de novo.");
+      errorScreen("o painel", e, function () { enter(); }, true);
+    });
   }
-  document.getElementById("navOut").addEventListener("click", logout);
-  document.getElementById("navClients").addEventListener("click", function () { loadClients(); });
-  document.getElementById("navConfig").addEventListener("click", function () { loadConfig(); });
+  document.getElementById("navOut").addEventListener("click", function () { leave(function () { logout(); }); });
 
   // ---------- clientes ----------
-  function loadClients() { api("GET", "/admin/overview").then(renderClients).catch(fail); }
+  function loadClients(fresh) { open(api("GET", "/admin/overview"), renderClients, "a lista de clientes", function () { loadClients(true); }, fresh); }
   function agentFields(a) {
     a = a || {};
     var f = {
@@ -248,14 +408,14 @@ code, .mono { font-family: var(--body); font-size: 0.8rem; padding: 6px 10px; bo
     } };
   }
   function renderClients(o) {
-    app.textContent = "";
+    app.textContent = ""; document.title = "Clientes | Sr. Post";
     if (!o.config.ig_configured) app.appendChild(el("div", { class: "notice warn" }, "A conexão com o Instagram ainda não está configurada: falta cadastrar IG_APP_ID e IG_APP_SECRET. Veja em Configuração. Os clientes já podem aprovar; os posts ficam agendados."));
     if (o.config.tiktok_configured === false) app.appendChild(el("div", { class: "notice warn" }, "A conexão com o TikTok ainda não está ativa: falta cadastrar UPLOAD_POST_API_KEY. Veja em Configuração. Os posts de TikTok aprovados ficam agendados até lá."));
     var list = el("div", { class: "rows" });
     if (!o.clients.length) list.appendChild(el("p", { class: "muted", text: "Nenhum cliente ainda. Cadastre o primeiro abaixo." }));
     o.clients.forEach(function (c) {
       var k = c.counts || {};
-      list.appendChild(el("button", { class: "row", type: "button", onclick: function () { loadClient(c.id); } },
+      list.appendChild(el("button", { class: "row", type: "button", onclick: function () { show("#cliente/" + c.id); } },
         el("span", { class: "main" }, el("b", { text: c.name + (c.is_demo ? " (demonstração)" : "") }), el("span", { class: "muted", text: (c.segment || "Sem segmento") + " · " + c.slug })),
         el("span", { class: "side" },
           el("span", { class: "pill wait", text: (k.pending || 0) + " na fila" }),
@@ -273,14 +433,16 @@ code, .mono { font-family: var(--body); font-size: 0.8rem; padding: 6px 10px; bo
     var g = el("div", { class: "grid" }, field("Cliente", name), field("Segmento", seg)); af.nodes.forEach(function (x) { g.appendChild(x); });
     app.appendChild(el("section", { class: "panel" }, el("h2", { text: "Novo cliente" }), g,
       el("div", null, el("button", { class: "btn", type: "button", text: "Cadastrar cliente", onclick: function (ev) {
-        var b = ev.currentTarget; b.disabled = true;
-        api("POST", "/admin/clients", { name: name.value, segment: seg.value, agent: af.value() }).then(function (r) { toast("Cliente cadastrado."); loadClient(r.client.id); })
+        var b = ev.currentTarget;
+        if (!name.value.trim()) { toast("Escreva o nome do cliente antes de cadastrar.", true); name.focus(); return; }
+        b.disabled = true;
+        api("POST", "/admin/clients", { name: name.value, segment: seg.value, agent: af.value() }).then(function (r) { toast("Cliente cadastrado."); show("#cliente/" + r.client.id); })
           .catch(function (e) { b.disabled = false; fail(e); });
       } }))));
   }
 
   // ---------- detalhe do cliente ----------
-  function loadClient(id) { api("GET", "/admin/clients/" + id).then(function (d) { renderClient(d); window.scrollTo(0, 0); }).catch(fail); }
+  function loadClient(id, fresh) { open(api("GET", "/admin/clients/" + id), renderClient, "este cliente", function () { loadClient(id, true); }, fresh); }
   function statusPill(c) {
     if (c.status === "pending") return el("span", { class: "pill wait", text: "Na fila do cliente" });
     if (c.status === "adjust") return el("span", { class: "pill fix", text: "Cliente pediu ajuste" });
@@ -296,7 +458,7 @@ code, .mono { font-family: var(--body); font-size: 0.8rem; padding: 6px 10px; bo
       p.permalink ? el("a", { href: p.permalink, target: "_blank", rel: "noopener", text: "abrir" }) : null,
       m ? el("span", { text: n(m.views) + " views · " + n(m.likes) + " curtidas · " + n(m.comments) + " coment. · " + n(m.shares) + " compart." }) : null,
       p.last_error && p.status !== "published" && !(p.history || []).length ? el("span", { style: "color:var(--error)", text: p.last_error }) : null,
-      p.status === "failed" ? el("button", { class: "btn sm", type: "button", text: "Tentar de novo", onclick: function () { api("POST", "/admin/posts/" + p.id + "/retry").then(function () { toast("Reenviado."); loadClient(currentClient); }).catch(fail); } }) : null);
+      p.status === "failed" ? el("button", { class: "btn sm", type: "button", text: "Tentar de novo", onclick: function (ev) { hold(ev, api("POST", "/admin/posts/" + p.id + "/retry")).then(function () { toast("Publicação reenviada."); loadClient(currentClient); }).catch(fail); } }) : null);
   }
   var currentClient = null;
   // Opcoes do criativo. Travadas mostram o motivo (o que a API da rede nao aceita).
@@ -324,12 +486,13 @@ code, .mono { font-family: var(--body); font-size: 0.8rem; padding: 6px 10px; bo
     return box;
   }
   function renderClient(d) {
-    var c = d.client, id = c.id; app.textContent = ""; currentClient = id;
+    var c = d.client, id = c.id; app.textContent = ""; currentClient = id; document.title = c.name + " | Sr. Post";
     var accts = c.accounts || (c.instagram ? [Object.assign({ platform: "instagram" }, c.instagram)] : []);
     var agentNets = (c.agent && c.agent.platforms) || ["instagram"];
     var headPills = el("span", { class: "side" }); accountPills(accts).forEach(function (x) { headPills.appendChild(x); });
     headPills.style.cssText = "display:flex;flex-wrap:wrap;align-items:center;gap:6px";
     headPills.appendChild(el("a", { class: "btn ghost sm", href: "relatorio.html?time=1&cliente=" + id, text: "Relatório" }));
+    app.appendChild(el("nav", { class: "crumbs", "aria-label": "Você está em" }, el("a", { href: "#clientes", text: "Clientes" }), el("span", { "aria-hidden": "true", text: "/" }), el("span", { text: c.name })));
     app.appendChild(el("div", { class: "head" }, el("h1", { text: c.name }), headPills));
 
     // link de acesso
@@ -339,19 +502,22 @@ code, .mono { font-family: var(--body); font-size: 0.8rem; padding: 6px 10px; bo
       links.appendChild(el("div", { class: "row" },
         el("span", { class: "main" }, el("b", { text: l.label || "Link sem nome" }), el("span", { class: "muted", text: "Criado " + date(l.created_at) + (l.last_used_at ? " · último acesso " + date(l.last_used_at) : " · nunca usado") + (l.expires_at ? " · expira " + date(l.expires_at) : "") })),
         el("span", { class: "side" }, l.revoked_at ? el("span", { class: "pill no", text: "Revogado" })
-          : el("button", { class: "btn danger sm", type: "button", text: "Revogar", onclick: function () { api("POST", "/admin/links/" + l.id + "/revoke").then(function () { toast("Link revogado."); loadClient(id); }).catch(fail); } }))));
+          : sureBtn("Revogar", "Confirmar: o link para de abrir", function () { return api("POST", "/admin/links/" + l.id + "/revoke").then(function () { toast("Link revogado."); loadClient(id); }); }))));
     });
     var label = el("input", { type: "text", placeholder: "Ex.: Celular da Marina" });
     app.appendChild(el("section", { class: "panel" }, el("h2", { text: "Link de acesso do cliente" }),
       el("p", { class: "muted", text: "Cada link abre o portal direto, sem senha. O endereço completo só aparece uma vez, na hora em que é gerado: copie e envie ao cliente." }),
       el("div", { class: "grid" }, field("Identificação do link", label),
-        el("div", { class: "f", style: "align-content:end;justify-items:start" }, el("button", { class: "btn", type: "button", text: "Gerar link", onclick: function () {
-          api("POST", "/admin/clients/" + id + "/links", { label: label.value }).then(function (r) {
+        el("div", { class: "f", style: "align-content:end;justify-items:start" }, el("button", { class: "btn", type: "button", text: "Gerar link", onclick: function (ev) {
+          hold(ev, api("POST", "/admin/clients/" + id + "/links", { label: label.value })).then(function (r) {
             linkOut.textContent = ""; linkOut.appendChild(el("div", { class: "notice" }, el("span", { class: "label", text: "Link gerado (copie agora)" }), el("code", { text: r.url }), copyBtn(r.url)));
           }).catch(fail);
         } }))), linkOut, links));
 
     // upload
+    // A caixa de envio sobrevive as atualizacoes desta tela: revogar um link ou excluir um criativo recarrega o cliente,
+    // e os rascunhos que ainda nao foram enviados continuam onde estavam.
+    var up = UP && UP.clientId === id && UP.dirty() ? UP : (UP = (function () {
     var LOTE = window.SRPOST_LOTE, SEND_TEXT = "Enviar para a fila do cliente", MAX_BATCH = 100;
     var files = el("input", { type: "file", multiple: true, accept: "video/mp4,video/quicktime,image/jpeg,image/png,image/webp", id: "files" });
     var zipFile = el("input", { type: "file", accept: ".zip,application/zip,application/x-zip-compressed", id: "zipFile" });
@@ -500,7 +666,7 @@ code, .mono { font-family: var(--body); font-size: 0.8rem; padding: 6px 10px; bo
       LOTE.readZip(file).then(function (entries) {
         var plan = LOTE.planBatch(entries);
         return (plan.csv ? plan.csv.text() : Promise.resolve(null)).then(function (csvText) {
-          var out = { items: plan.items, warnings: plan.warnings.slice(), ignored: plan.ignored, csv: plan.csv, matched: 0 };
+          var out = { items: plan.items, warnings: plan.warnings.slice(), ignored: plan.ignored, csv: plan.csv, matched: 0, merge: plan.merge };
           if (csvText != null) {
             var r = LOTE.applyCsv(plan.items, csvText, { defaultTime: agentTimes[0] || "12:00" });
             out.items = r.items; out.warnings = out.warnings.concat(r.warnings); out.matched = r.matched || 0;
@@ -524,16 +690,31 @@ code, .mono { font-family: var(--body); font-size: 0.8rem; padding: 6px 10px; bo
           zipNotes.appendChild(el("div", { class: "notice bad", text: "Nenhuma imagem ou vídeo encontrado em " + file.name + ". Formatos aceitos: JPG, PNG, WEBP, MP4 e MOV." }));
           return;
         }
-        var withCaption = 0, withDate = 0;
+        var withCaption = 0, withDate = 0, made = [];
         r.items.forEach(function (it) {
           var ps = Object.assign({ title: it.title }, it.preset || {});
           if (ps.caption) withCaption++; if (ps.when) withDate++;
-          addDraft(it.media.map(fromZip), null, ps, true);
+          made.push(addDraft(it.media.map(fromZip), null, ps, true));
         });
         zipNotes.appendChild(el("div", { class: "notice", id: "zipSummary", text: r.items.length + (r.items.length === 1 ? " criativo carregado de " : " criativos carregados de ") + file.name
           + ": " + withCaption + " com legenda, " + withDate + " com data." + (r.csv ? " Planilha " + r.csv.name.split("/").pop() + ": " + r.matched + (r.matched === 1 ? " linha usada." : " linhas usadas.") : "")
           + (withDate < r.items.length ? " Use Agendar em sequência para dar data aos demais, ou deixe vazio para sair no próximo horário livre." : "")
           + " Nada foi enviado ainda: confira a lista e clique em enviar." }));
+        // ZIP de uma pasta so, com 2 a 10 midias: pode ser um carrossel. O time decide com um clique.
+        if (r.merge) {
+          var offer = el("div", { class: "notice", id: "zipMerge", style: "display:flex;flex-wrap:wrap;align-items:center;gap:10px" },
+            el("span", { style: "flex:1 1 260px", text: "O ZIP tinha uma pasta só (" + r.merge.name + "), com " + r.merge.media.length + " mídias. Elas entraram como " + r.merge.media.length + " posts separados. Se a ideia era um carrossel, junte aqui." }),
+            el("button", { class: "btn ghost sm", type: "button", text: "Juntar em um carrossel", onclick: function () {
+              if (sending) return;
+              (r.merge.captionEntry ? r.merge.captionEntry.text() : Promise.resolve("")).then(function (t) {
+                var cap = LOTE.splitCaption(t);
+                made.forEach(function (d) { pending = pending.filter(function (x) { return x !== d; }); d.box.remove(); });
+                addDraft(r.merge.media.map(fromZip), null, { title: r.merge.title, caption: cap.caption, hashtags: cap.hashtags }, true);
+                offer.remove(); toast("Pronto: um carrossel com " + r.merge.media.length + " mídias.");
+              }).catch(function (e) { toast(e.message, true); });
+            } }));
+          zipNotes.appendChild(offer);
+        }
         r.warnings.forEach(function (w) { zipNotes.appendChild(el("div", { class: "notice warn", text: w })); });
         if (r.ignored.length) zipNotes.appendChild(el("div", { class: "notice warn", text: "Fora dos formatos aceitos, não entraram: " + r.ignored.slice(0, 8).join(", ") + (r.ignored.length > 8 ? " e mais " + (r.ignored.length - 8) : "") + "." }));
       }).catch(function (e) {
@@ -581,7 +762,7 @@ code, .mono { font-family: var(--body); font-size: 0.8rem; padding: 6px 10px; bo
         }, function (e) { e.draft = d; throw e; });
       }
       next().then(function () {
-        toast(total + (total === 1 ? " criativo enviado para a fila do cliente." : " criativos enviados para a fila do cliente.")); loadClient(id);
+        toast(total + (total === 1 ? " criativo enviado para a fila do cliente." : " criativos enviados para a fila do cliente.")); sending = false; files.disabled = zipFile.disabled = false; refreshDrafts(); loadClient(id);
       }).catch(function (e) {
         sending = false; files.disabled = zipFile.disabled = false; refreshDrafts();
         if (e.status === 401) return fail(e);
@@ -602,7 +783,9 @@ code, .mono { font-family: var(--body); font-size: 0.8rem; padding: 6px 10px; bo
         } })),
         zipNotes),
       seqBox, drafts, el("div", null, sendBtn));
-    app.appendChild(uploadPanel);
+    return { clientId: id, panel: uploadPanel, addDraft: addDraft, accept: files.accept, dirty: function () { return sending ? -1 : pending.length; } };
+    })());
+    app.appendChild(up.panel);
 
     // criativos
     var list = el("div", { class: "rows" });
@@ -636,13 +819,13 @@ code, .mono { font-family: var(--body); font-size: 0.8rem; padding: 6px 10px; bo
       var acts = el("div", { class: "side" });
       acts.appendChild(el("a", { class: "btn ghost sm", href: cr.media_url, target: "_blank", rel: "noopener", text: "Abrir mídia" }));
       if (cr.status === "adjust" || cr.status === "rejected") {
-        var pick = el("input", { type: "file", accept: files.accept, hidden: true, multiple: cr.kind === "carousel" });
-        pick.addEventListener("change", function () { if (pick.files.length) { addDraft(Array.prototype.slice.call(pick.files).slice(0, 10), cr.id); uploadPanel.scrollIntoView({ behavior: "smooth" }); } });
+        var pick = el("input", { type: "file", accept: up.accept, hidden: true, multiple: cr.kind === "carousel" });
+        pick.addEventListener("change", function () { if (pick.files.length) { up.addDraft(Array.prototype.slice.call(pick.files).slice(0, 10), cr.id); up.panel.scrollIntoView({ behavior: "smooth" }); } });
         acts.appendChild(pick);
         acts.appendChild(el("button", { class: "btn sm", type: "button", text: "Enviar nova versão", onclick: function () { pick.click(); } }));
       }
       if (cr.status !== "pending" && cr.status !== "replaced" && !locked) {
-        acts.appendChild(el("button", { class: "btn ghost sm", type: "button", text: "Devolver à fila", onclick: function () { api("POST", "/admin/creatives/" + cr.id + "/reopen").then(function () { loadClient(id); }).catch(fail); } }));
+        acts.appendChild(el("button", { class: "btn ghost sm", type: "button", text: "Devolver à fila", onclick: function (ev) { hold(ev, api("POST", "/admin/creatives/" + cr.id + "/reopen")).then(function () { toast("Criativo devolvido à fila do cliente."); loadClient(id); }).catch(fail); } }));
       }
       if (!locked) {
         var del = el("button", { class: "btn danger sm", type: "button", text: "Excluir", onclick: function () {
@@ -663,13 +846,13 @@ code, .mono { font-family: var(--body); font-size: 0.8rem; padding: 6px 10px; bo
       keyList.appendChild(el("div", { class: "row" },
         el("span", { class: "main" }, el("b", { text: k.name }), el("span", { class: "muted", text: "Criada " + date(k.created_at) + (k.last_used_at ? " · último uso " + date(k.last_used_at) : " · nunca usada") })),
         el("span", { class: "side" }, k.revoked_at ? el("span", { class: "pill no", text: "Revogada" })
-          : el("button", { class: "btn danger sm", type: "button", text: "Revogar", onclick: function () { api("POST", "/admin/keys/" + k.id + "/revoke").then(function () { toast("Chave revogada."); loadClient(id); }).catch(fail); } }))));
+          : sureBtn("Revogar", "Confirmar: a chave para de valer", function () { return api("POST", "/admin/keys/" + k.id + "/revoke").then(function () { toast("Chave revogada."); loadClient(id); }); }))));
     });
     app.appendChild(el("section", { class: "panel", id: "agentKeyPanel" }, el("h2", { text: "Entrada do agente (chave deste cliente)" }),
       el("p", { class: "muted", text: "Com esta chave o agente de IA envia criativo, legenda, link e opções direto para a fila deste cliente, e só dele. A chave completa aparece uma vez. Documentação: docs/AGENTE.md no repositório." }),
       el("div", { class: "grid" }, field("Nome da chave", keyName),
-        el("div", { class: "f", style: "align-content:end;justify-items:start" }, el("button", { class: "btn", type: "button", text: "Gerar chave do cliente", onclick: function () {
-          api("POST", "/admin/keys", { name: keyName.value || ("Agente " + c.name), role: "ingest", client_id: id }).then(function (r) {
+        el("div", { class: "f", style: "align-content:end;justify-items:start" }, el("button", { class: "btn", type: "button", text: "Gerar chave do cliente", onclick: function (ev) {
+          hold(ev, api("POST", "/admin/keys", { name: keyName.value || ("Agente " + c.name), role: "ingest", client_id: id })).then(function (r) {
             keyOut.textContent = ""; keyOut.appendChild(el("div", { class: "notice" }, el("span", { class: "label", text: "Chave criada (copie agora)" }), el("code", { text: r.key }), copyBtn(r.key)));
             keyOut.appendChild(el("div", null, el("span", { class: "label", text: "Endereço" }), el("code", { text: "POST " + API + "/ingest/creatives  (cabeçalho x-api-key)" })));
           }).catch(fail);
@@ -760,7 +943,9 @@ code, .mono { font-family: var(--body); font-size: 0.8rem; padding: 6px 10px; bo
   }
 
   // ---------- configuracao ----------
-  function loadConfig() { Promise.all([api("GET", "/admin/overview"), api("GET", "/admin/keys")]).then(function (r) { renderConfig(r[0].config, r[1]); renderIntegrations(); }).catch(fail); }
+  function loadConfig(fresh) {
+    open(Promise.all([api("GET", "/admin/overview"), api("GET", "/admin/keys")]), function (r) { renderConfig(r[0].config, r[1]); renderIntegrations(); }, "a configuração", function () { loadConfig(true); }, fresh);
+  }
 
   // ---------- chaves e integracoes ----------
   // O valor de uma chave nunca volta para a tela: a API so diz se existe, de onde veio e o resultado do teste.
@@ -796,9 +981,9 @@ code, .mono { font-family: var(--body); font-size: 0.8rem; padding: 6px 10px; bo
             }).catch(function (e) { save.disabled = false; fail(e); });
           } });
           actions.appendChild(input); actions.appendChild(save);
-          if (it.source === "colada neste painel") actions.appendChild(el("button", { class: "btn danger sm", type: "button", text: "Remover", onclick: function () {
-            api("DELETE", "/admin/integrations/" + it.secret).then(function (r) { toast("Chave removida."); paint(r.items); }).catch(fail);
-          } }));
+          if (it.source === "colada neste painel") actions.appendChild(sureBtn("Remover", "Confirmar: remover a chave", function () {
+            return api("DELETE", "/admin/integrations/" + it.secret).then(function (r) { toast("Chave removida."); paint(r.items); });
+          }));
         }
         var test = el("button", { class: "btn ghost sm", type: "button", text: "Testar", "data-test": it.id, onclick: function () {
           test.disabled = true; result.textContent = "Testando..."; result.style.color = "";
@@ -815,7 +1000,7 @@ code, .mono { font-family: var(--body); font-size: 0.8rem; padding: 6px 10px; bo
     }
   }
   function renderConfig(cfg, keys) {
-    app.textContent = "";
+    app.textContent = ""; document.title = "Configuração | Sr. Post";
     var kv = function (label, value) { return el("div", null, el("span", { class: "label", text: label }), el("code", { text: value })); };
     var w = cfg.worker_last_run;
     app.appendChild(el("section", { class: "panel" }, el("h1", { text: "Configuração" }),
@@ -841,8 +1026,8 @@ code, .mono { font-family: var(--body); font-size: 0.8rem; padding: 6px 10px; bo
     app.appendChild(el("section", { class: "panel", id: "paceConfig" }, el("h2", { text: "Ritmo de publicação (todas as contas)" }),
       el("p", { class: "muted", text: "Regra própria do Sr. Post para não disparar o filtro de spam das redes. A Meta documenta só um teto de publicações por conta em 24 horas (o publicador consulta o número que a API informa para cada conta); o intervalo entre posts é uma escolha conservadora nossa. Depois de uma recusa por suspeita de spam, a conta entra em pausa de 1 hora, que dobra a cada nova recusa (até 24 horas)." }),
       el("div", { class: "grid" }, field("Intervalo mínimo entre publicações da mesma conta (minutos)", gap), field("Teto de publicações por conta em 24 horas", cap),
-        el("div", { class: "f", style: "align-content:end;justify-items:start" }, el("button", { class: "btn", type: "button", text: "Salvar ritmo", onclick: function () {
-          api("PATCH", "/admin/settings", { publish_min_gap_minutes: Number(gap.value), publish_daily_cap: Number(cap.value) }).then(function () { toast("Ritmo salvo."); }).catch(fail);
+        el("div", { class: "f", style: "align-content:end;justify-items:start" }, el("button", { class: "btn", type: "button", text: "Salvar ritmo", onclick: function (ev) {
+          hold(ev, api("PATCH", "/admin/settings", { publish_min_gap_minutes: Number(gap.value), publish_daily_cap: Number(cap.value) })).then(function () { toast("Ritmo salvo."); }).catch(fail);
         } })))));
 
     var out = el("div", { class: "kv" }), name = el("input", { type: "text", placeholder: "Ex.: n8n produção" });
@@ -852,13 +1037,13 @@ code, .mono { font-family: var(--body); font-size: 0.8rem; padding: 6px 10px; bo
       list.appendChild(el("div", { class: "row" },
         el("span", { class: "main" }, el("b", { text: k.name + (k.id === keys.current ? " (em uso agora)" : "") }), el("span", { class: "muted", text: (k.role === "admin" ? "Painel" : k.client_id ? "Ingestão de um cliente" : "Ingestão (todos os clientes)") + " · criada " + date(k.created_at) + (k.last_used_at ? " · último uso " + date(k.last_used_at) : " · nunca usada") })),
         el("span", { class: "side" }, k.revoked_at ? el("span", { class: "pill no", text: "Revogada" }) : k.id === keys.current ? null
-          : el("button", { class: "btn danger sm", type: "button", text: "Revogar", onclick: function () { api("POST", "/admin/keys/" + k.id + "/revoke").then(function () { toast("Chave revogada."); loadConfig(); }).catch(fail); } }))));
+          : sureBtn("Revogar", "Confirmar: a chave para de valer", function () { return api("POST", "/admin/keys/" + k.id + "/revoke").then(function () { toast("Chave revogada."); loadConfig(); }); }))));
     });
     app.appendChild(el("section", { class: "panel" }, el("h2", { text: "Chaves de acesso" }),
       el("p", { class: "muted", text: "A chave completa só aparece uma vez, ao ser criada. Guarde em um gerenciador de senhas." }),
       el("div", { class: "grid" }, field("Nome da chave", name), field("Tipo", role),
-        el("div", { class: "f", style: "align-content:end;justify-items:start" }, el("button", { class: "btn", type: "button", text: "Criar chave", onclick: function () {
-          api("POST", "/admin/keys", { name: name.value, role: role.value }).then(function (r) {
+        el("div", { class: "f", style: "align-content:end;justify-items:start" }, el("button", { class: "btn", type: "button", text: "Criar chave", onclick: function (ev) {
+          hold(ev, api("POST", "/admin/keys", { name: name.value, role: role.value })).then(function (r) {
             out.textContent = ""; out.appendChild(el("div", { class: "notice" }, el("span", { class: "label", text: "Chave criada (copie agora)" }), el("code", { text: r.key }), copyBtn(r.key)));
           }).catch(fail);
         } }))), out, list));
@@ -867,7 +1052,9 @@ code, .mono { font-family: var(--body); font-size: 0.8rem; padding: 6px 10px; bo
   // ---------- inicio ----------
   try { KEY = localStorage.getItem(STORE) || ""; } catch (e) {}
   if (!API) { app.appendChild(el("p", { text: "config.js sem o endereço da API." })); }
-  else if (KEY) enter(); else gate();
+  else if (KEY) { navbar.hidden = false; app.appendChild(el("p", { class: "muted", text: "Carregando o painel..." })); enter(); } else gate();
+  // Promessa sem tratamento nao pode falhar calada: a pessoa fica sabendo e tem o que fazer.
+  window.addEventListener("unhandledrejection", function (ev) { if (window.console) console.error(ev.reason); toast("Algo saiu errado nesta ação. Recarregue a página e tente de novo.", true); });
 })();
 </script>
 </body>

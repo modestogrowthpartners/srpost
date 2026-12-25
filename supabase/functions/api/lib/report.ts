@@ -16,7 +16,7 @@ export type ReportPost = {
 export type ReportInput = {
   client: { id: string; name: string; timezone: string; is_demo: boolean };
   agent: { posts_per_week: number | null; platforms: string[] | null } | null;
-  days: number; to: Date; now: Date;
+  days: number; to: Date; now: Date; snapshot?: boolean;
   posts: ReportPost[];
   queue: { pending: number; pending_old: number; scheduled: number };
   inbox: { received: number; auto: number; manual: number; open: number } | null;
@@ -144,7 +144,8 @@ export function buildReport(input: ReportInput) {
   // ---------- o que fazer: regras fixas, sempre com o numero que sustenta a frase ----------
   const insights: { kind: string; text: string }[] = [];
   const say = (kind: string, text: string) => insights.push({ kind, text });
-  const periodo = days === 7 ? "nos últimos 7 dias" : `nos últimos ${days} dias`;
+  // O relatorio ao vivo fala dos ultimos dias. A foto semanal fica guardada e e lida depois: fala "na semana".
+  const periodo = input.snapshot ? "na semana" : days === 7 ? "nos últimos 7 dias" : `nos últimos ${days} dias`;
   if (!totals.posts) {
     say("alerta", `Nenhum post publicado ${periodo}.${planned ? ` A frequência combinada é de ${input.agent!.posts_per_week} por semana.` : ""}`);
   } else if (planned && distinct < planned) {
@@ -207,7 +208,7 @@ export type Report = ReturnType<typeof buildReport>;
 // ---------- dados ----------
 const list = <T>(v: T | T[] | null | undefined): T[] => (Array.isArray(v) ? v : v ? [v] : []);
 
-export async function loadReport(clientId: string, days: number, to = new Date(), opts: { music?: boolean } = {}): Promise<Report> {
+export async function loadReport(clientId: string, days: number, to = new Date(), opts: { music?: boolean; snapshot?: boolean } = {}): Promise<Report> {
   const { data: client } = await db.from("clients").select("id, name, timezone, is_demo").eq("id", clientId).maybeSingle();
   if (!client) throw new HttpError(404, "not_found", "Cliente não encontrado.");
   const since = new Date(to.getTime() - 2 * days * 86_400_000).toISOString(), until = to.toISOString();
@@ -234,7 +235,7 @@ export async function loadReport(clientId: string, days: number, to = new Date()
     catch (e) { music = { error: e instanceof HttpError ? e.message : "Não foi possível consultar as músicas em alta agora." }; }
   }
   return buildReport({
-    client, agent: agent.data ?? null, days, to, now: new Date(), posts: rows as ReportPost[],
+    client, agent: agent.data ?? null, days, to, now: new Date(), snapshot: opts.snapshot === true, posts: rows as ReportPost[],
     queue: { pending: pending.count ?? 0, pending_old: pendingOld.count ?? 0, scheduled: scheduled.count ?? 0 },
     inbox: items ? {
       received: items.length, auto: items.filter((i: any) => i.status === "auto_replied").length,
@@ -268,7 +269,7 @@ export async function snapshotReports(limit = 2): Promise<number> {
     if (has) continue;
     try {
       // A foto guarda os numeros da semana. A lista de musicas em alta e do momento e fica so no relatorio ao vivo.
-      const report = await loadReport(c.id, 7, end, { music: false });
+      const report = await loadReport(c.id, 7, end, { music: false, snapshot: true });
       await db.from("reports").upsert({ client_id: c.id, period_start: week, period_days: 7, data: report }, { onConflict: "client_id,period_start,period_days", ignoreDuplicates: true });
       done++;
     } catch (e) {

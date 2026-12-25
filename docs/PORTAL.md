@@ -244,6 +244,18 @@ O horário em que a conta pode publicar de novo é calculado no banco (`account_
 
 Clientes marcados como demonstração podem usar uma **conta simulada** (painel, bloco Ritmo de publicação). Ela percorre o fluxo inteiro (fila, envio, publicado ou falha) sem chamar nenhuma rede. Serve para demonstrar o produto e para testar. Contas simuladas não existem em clientes reais: o banco recusa.
 
+## Navegação e estados de erro
+
+Regras que valem para todas as telas (conferidas por `portal/tests/ui/`):
+
+- **Sempre há caminho para o início.** A marca "Sr. Post" no topo leva ao início em qualquer estado: lista de clientes nas telas do time, posts para aprovar no portal do cliente. As telas do time têm o mesmo menu, na mesma ordem: Clientes, Agentes, Caixa de entrada, Configuração, Sair.
+- **Cada tela do painel tem endereço**: `admin.html#clientes`, `#cliente/<id>` e `#config`. O voltar do navegador troca de tela, recarregar fica na mesma tela e um link salvo abre direto. Depois de entrar de novo, a pessoa volta para a tela em que estava.
+- **Nenhuma tela em branco.** Quando uma tela não abre, ela mostra o motivo, o botão "Tentar de novo" e a volta ("Voltar para Clientes" ou "Voltar ao portal"). Falha de rede não apaga a chave guardada nem o que foi digitado. Chave ou link recusado leva para a entrada com o motivo escrito.
+- **Falha ao atualizar não derruba a tela.** Se uma ação deu certo e só a atualização falhou, a tela fica como estava e um aviso diz que os dados podem estar desatualizados. Aviso de erro fica na tela até ser fechado.
+- **Rascunhos protegidos.** Criativos em "Novos criativos" que ainda não foram enviados sobrevivem às atualizações da tela do cliente. Sair da tela com rascunho pede confirmação ("Ficar nesta tela" ou "Sair e descartar") e fechar a aba dispara o aviso do navegador.
+- **Ação sem volta pede segundo clique** no mesmo botão (revogar link, revogar chave, remover chave de integração, excluir criativo). Botões de gerar e salvar ficam desligados enquanto o pedido está em andamento.
+- **A última tela pedida é a que aparece.** Uma resposta atrasada do servidor nunca cobre a tela aberta depois.
+
 ## Limites conhecidos
 
 - **Tamanho de arquivo:** 50 MB por mídia (limite do bucket, alinhado ao plano gratuito do Supabase). O Instagram aceita Reels de até 300 MB; para arquivos maiores é preciso plano pago ou hospedar a mídia fora.
